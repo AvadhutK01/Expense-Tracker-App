@@ -565,73 +565,298 @@ export async function getGraphData(
     next: NextFunction
 ) {
     try {
-        // Get savings and loan logs sorted by date
-        const savingsLogs = await TransactionLogModel.find({ categoryName: { $regex: /^savings$/i } })
-            .sort({ createdAt: 1 })
-            .lean();
+        const type = req.query.type === 'income_vs_expense' ? 'income_vs_expense' : 'savings_vs_loan';
+        const granularity =
+            req.query.granularity === 'monthly' || req.query.granularity === 'yearly'
+                ? req.query.granularity
+                : 'daily';
 
-        const loanLogs = await TransactionLogModel.find({ categoryName: { $regex: /^loan$/i } })
-            .sort({ createdAt: 1 })
-            .lean();
+        const IST_OFFSET_MS = 330 * 60 * 1000;
+        const toIstDate = (date: Date) => new Date(date.getTime() + IST_OFFSET_MS);
 
-        // Helper to get date string in IST timezone using original format
-        const getDateString = (date: Date): string => {
-            return new Date(date.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })).toLocaleDateString('en-IN');
+        const nowIst = toIstDate(new Date());
+        const currentYear = nowIst.getUTCFullYear();
+        const requestedYear = req.query.year ? Number(req.query.year) : currentYear;
+        const selectedYear = Number.isFinite(requestedYear) ? requestedYear : currentYear;
+
+        const defaultLimit = granularity === 'daily' ? 14 : granularity === 'monthly' ? 12 : 10;
+        const page = Math.max(1, Number(req.query.page) || 1);
+        const limit = Math.max(1, Math.min(100, Number(req.query.limit) || defaultLimit));
+
+        const formatDdMmYyyy = (d: Date) => {
+            const dd = String(d.getUTCDate()).padStart(2, '0');
+            const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+            const yyyy = d.getUTCFullYear();
+            return `${dd}/${mm}/${yyyy}`;
         };
 
-        // Group by date (IST), keeping last entry per day, then fill gaps
-        const groupByDate = (logs: any[]) => {
-            if (logs.length === 0) return [];
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-            // Group logs by date, keeping last entry per day
-            const map = new Map<string, number>();
-            for (const log of logs) {
-                const dateStr = getDateString(new Date(log.createdAt));
-                map.set(dateStr, log.newAmount);
-            }
+        let logFilter: Record<string, any> = {};
+        if (type === 'savings_vs_loan') {
+            logFilter = { categoryName: { $regex: /^(savings|loan)$/i } };
+        } else {
+            const expenseCategories = await CategoryModel.find({ isUsedForExpense: { $ne: false } })
+                .select('_id')
+                .lean();
+            const expenseCategoryIds = expenseCategories.map((c: any) => c._id);
+            logFilter = { categoryId: { $in: expenseCategoryIds } };
+        }
 
-            // Get sorted dates
-            const dates = Array.from(map.keys()).sort((a, b) => {
-                // Parse dates in en-IN format (DD/MM/YYYY) for proper sorting
-                const [dayA, monthA, yearA] = a.split('/').map(Number);
-                const [dayB, monthB, yearB] = b.split('/').map(Number);
-                const dateA = new Date(yearA, monthA - 1, dayA);
-                const dateB = new Date(yearB, monthB - 1, dayB);
-                return dateA.getTime() - dateB.getTime();
-            });
-            if (dates.length === 0) return [];
+        const [allLogs, yearAgg] = await Promise.all([
+            TransactionLogModel.find(logFilter)
+                .sort({ createdAt: 1 })
+                .select('categoryName changeType changeAmount newAmount createdAt')
+                .lean(),
+            TransactionLogModel.aggregate([
+                {
+                    $group: {
+                        _id: {
+                            $year: {
+                                date: '$createdAt',
+                                timezone: '+05:30',
+                            },
+                        },
+                    },
+                },
+                { $sort: { _id: -1 } },
+            ]),
+        ]);
 
-            // Fill gaps from first transaction date to TODAY with last known values
-            const result: { date: string; amount: number }[] = [];
-            
-            // Parse first date
-            const [dayFirst, monthFirst, yearFirst] = dates[0].split('/').map(Number);
-            const firstDate = new Date(yearFirst, monthFirst - 1, dayFirst);
-            
-            const today = new Date();
-            today.setHours(0, 0, 0, 0); // Reset to start of day
+        const availableYears: number[] = yearAgg
+            .map((y: any) => Number(y._id))
+            .filter((y: number) => Number.isFinite(y));
 
-            let currentDate = new Date(firstDate);
-            let lastAmount = map.get(dates[0])!;
+        type Point = { label: string; fullLabel: string; series1: number; series2: number };
+        const allPoints: Point[] = [];
 
-            while (currentDate <= today) {
-                const dateStr = currentDate.toLocaleDateString('en-IN');
-                if (map.has(dateStr)) {
-                    lastAmount = map.get(dateStr)!;
+        if (type === 'savings_vs_loan') {
+            if (granularity === 'yearly') {
+                const yearBalances = new Map<number, { savings?: number; loan?: number }>();
+                for (const log of allLogs) {
+                    const y = toIstDate(new Date(log.createdAt)).getUTCFullYear();
+                    const entry = yearBalances.get(y) || {};
+                    if (/^savings$/i.test(log.categoryName)) entry.savings = log.newAmount;
+                    if (/^loan$/i.test(log.categoryName)) entry.loan = log.newAmount;
+                    yearBalances.set(y, entry);
                 }
-                result.push({ date: dateStr, amount: lastAmount });
+                const sortedYears = Array.from(yearBalances.keys()).sort((a, b) => a - b);
+                let lastSavings = 0;
+                let lastLoan = 0;
+                for (const y of sortedYears) {
+                    const entry = yearBalances.get(y)!;
+                    if (entry.savings !== undefined) lastSavings = entry.savings;
+                    if (entry.loan !== undefined) lastLoan = entry.loan;
+                    allPoints.push({
+                        label: String(y),
+                        fullLabel: String(y),
+                        series1: lastSavings,
+                        series2: lastLoan,
+                    });
+                }
+            } else if (granularity === 'monthly') {
+                let carrySavings = 0;
+                let carryLoan = 0;
+                const monthBalances = new Map<number, { savings?: number; loan?: number }>();
+                let hasDataInYear = false;
 
-                // Move to next day
-                currentDate.setDate(currentDate.getDate() + 1);
+                for (const log of allLogs) {
+                    const d = toIstDate(new Date(log.createdAt));
+                    const y = d.getUTCFullYear();
+                    if (y < selectedYear) {
+                        if (/^savings$/i.test(log.categoryName)) carrySavings = log.newAmount;
+                        if (/^loan$/i.test(log.categoryName)) carryLoan = log.newAmount;
+                    } else if (y === selectedYear) {
+                        hasDataInYear = true;
+                        const m = d.getUTCMonth();
+                        const entry = monthBalances.get(m) || {};
+                        if (/^savings$/i.test(log.categoryName)) entry.savings = log.newAmount;
+                        if (/^loan$/i.test(log.categoryName)) entry.loan = log.newAmount;
+                        monthBalances.set(m, entry);
+                    }
+                }
+
+                if (hasDataInYear) {
+                    const maxMonth = selectedYear === currentYear ? nowIst.getUTCMonth() : 11;
+                    const firstMonth = Math.min(...Array.from(monthBalances.keys()));
+                    let lastSavings = carrySavings;
+                    let lastLoan = carryLoan;
+                    for (let m = firstMonth; m <= maxMonth; m++) {
+                        const entry = monthBalances.get(m);
+                        if (entry?.savings !== undefined) lastSavings = entry.savings;
+                        if (entry?.loan !== undefined) lastLoan = entry.loan;
+                        allPoints.push({
+                            label: monthNames[m],
+                            fullLabel: `${monthNames[m]} ${selectedYear}`,
+                            series1: lastSavings,
+                            series2: lastLoan,
+                        });
+                    }
+                }
+            } else {
+                // Daily: every single day from start to end in selectedYear
+                let carrySavings = 0;
+                let carryLoan = 0;
+                const dayBalances = new Map<string, { savings?: number; loan?: number }>();
+                let firstDayMs: number | null = null;
+
+                for (const log of allLogs) {
+                    const d = toIstDate(new Date(log.createdAt));
+                    const y = d.getUTCFullYear();
+                    if (y < selectedYear) {
+                        if (/^savings$/i.test(log.categoryName)) carrySavings = log.newAmount;
+                        if (/^loan$/i.test(log.categoryName)) carryLoan = log.newAmount;
+                    } else if (y === selectedYear) {
+                        const dayMs = Date.UTC(y, d.getUTCMonth(), d.getUTCDate());
+                        if (firstDayMs === null || dayMs < firstDayMs) {
+                            firstDayMs = dayMs;
+                        }
+                        const key = formatDdMmYyyy(new Date(dayMs));
+                        const entry = dayBalances.get(key) || {};
+                        if (/^savings$/i.test(log.categoryName)) entry.savings = log.newAmount;
+                        if (/^loan$/i.test(log.categoryName)) entry.loan = log.newAmount;
+                        dayBalances.set(key, entry);
+                    }
+                }
+
+                if (firstDayMs !== null) {
+                    const endMs =
+                        selectedYear === currentYear
+                            ? Date.UTC(currentYear, nowIst.getUTCMonth(), nowIst.getUTCDate())
+                            : Date.UTC(selectedYear, 11, 31);
+
+                    let curMs = firstDayMs;
+                    const ONE_DAY_MS = 86400000;
+                    let lastSavings = carrySavings;
+                    let lastLoan = carryLoan;
+
+                    while (curMs <= endMs) {
+                        const cur = new Date(curMs);
+                        const key = formatDdMmYyyy(cur);
+                        const entry = dayBalances.get(key);
+                        if (entry?.savings !== undefined) lastSavings = entry.savings;
+                        if (entry?.loan !== undefined) lastLoan = entry.loan;
+                        allPoints.push({
+                            label: `${String(cur.getUTCDate()).padStart(2, '0')}/${String(cur.getUTCMonth() + 1).padStart(2, '0')}`,
+                            fullLabel: key,
+                            series1: lastSavings,
+                            series2: lastLoan,
+                        });
+                        curMs += ONE_DAY_MS;
+                    }
+                }
             }
+        } else {
+            // income_vs_expense
+            if (granularity === 'yearly') {
+                const yearTotals = new Map<number, { income: number; expense: number }>();
+                for (const log of allLogs) {
+                    const y = toIstDate(new Date(log.createdAt)).getUTCFullYear();
+                    const entry = yearTotals.get(y) || { income: 0, expense: 0 };
+                    if (log.changeType === 'add') entry.income += log.changeAmount;
+                    else entry.expense += log.changeAmount;
+                    yearTotals.set(y, entry);
+                }
+                const sortedYears = Array.from(yearTotals.keys()).sort((a, b) => a - b);
+                for (const y of sortedYears) {
+                    const entry = yearTotals.get(y)!;
+                    allPoints.push({
+                        label: String(y),
+                        fullLabel: String(y),
+                        series1: entry.income,
+                        series2: entry.expense,
+                    });
+                }
+            } else if (granularity === 'monthly') {
+                const monthTotals = new Map<number, { income: number; expense: number }>();
+                for (const log of allLogs) {
+                    const d = toIstDate(new Date(log.createdAt));
+                    if (d.getUTCFullYear() === selectedYear) {
+                        const m = d.getUTCMonth();
+                        const entry = monthTotals.get(m) || { income: 0, expense: 0 };
+                        if (log.changeType === 'add') entry.income += log.changeAmount;
+                        else entry.expense += log.changeAmount;
+                        monthTotals.set(m, entry);
+                    }
+                }
+                if (monthTotals.size > 0) {
+                    const maxMonth = selectedYear === currentYear ? nowIst.getUTCMonth() : 11;
+                    const firstMonth = Math.min(...Array.from(monthTotals.keys()));
+                    for (let m = firstMonth; m <= maxMonth; m++) {
+                        const entry = monthTotals.get(m) || { income: 0, expense: 0 };
+                        allPoints.push({
+                            label: monthNames[m],
+                            fullLabel: `${monthNames[m]} ${selectedYear}`,
+                            series1: entry.income,
+                            series2: entry.expense,
+                        });
+                    }
+                }
+            } else {
+                // Daily: every single day from first transaction in selectedYear to endDate
+                const dayTotals = new Map<string, { income: number; expense: number }>();
+                let firstDayMs: number | null = null;
 
-            return result;
-        };
+                for (const log of allLogs) {
+                    const d = toIstDate(new Date(log.createdAt));
+                    if (d.getUTCFullYear() === selectedYear) {
+                        const dayMs = Date.UTC(selectedYear, d.getUTCMonth(), d.getUTCDate());
+                        if (firstDayMs === null || dayMs < firstDayMs) {
+                            firstDayMs = dayMs;
+                        }
+                        const key = formatDdMmYyyy(new Date(dayMs));
+                        const entry = dayTotals.get(key) || { income: 0, expense: 0 };
+                        if (log.changeType === 'add') entry.income += log.changeAmount;
+                        else entry.expense += log.changeAmount;
+                        dayTotals.set(key, entry);
+                    }
+                }
+
+                if (firstDayMs !== null) {
+                    const endMs =
+                        selectedYear === currentYear
+                            ? Date.UTC(currentYear, nowIst.getUTCMonth(), nowIst.getUTCDate())
+                            : Date.UTC(selectedYear, 11, 31);
+
+                    let curMs = firstDayMs;
+                    const ONE_DAY_MS = 86400000;
+                    while (curMs <= endMs) {
+                        const cur = new Date(curMs);
+                        const key = formatDdMmYyyy(cur);
+                        const entry = dayTotals.get(key) || { income: 0, expense: 0 };
+                        allPoints.push({
+                            label: `${String(cur.getUTCDate()).padStart(2, '0')}/${String(cur.getUTCMonth() + 1).padStart(2, '0')}`,
+                            fullLabel: key,
+                            series1: entry.income,
+                            series2: entry.expense,
+                        });
+                        curMs += ONE_DAY_MS;
+                    }
+                }
+            }
+        }
+
+        // Paginate from the end (page 1 = most recent points)
+        const totalPoints = allPoints.length;
+        const totalPages = Math.max(1, Math.ceil(totalPoints / limit));
+        const endIndex = Math.max(0, totalPoints - (page - 1) * limit);
+        const startIndex = Math.max(0, endIndex - limit);
+        const paginatedPoints = allPoints.slice(startIndex, endIndex);
 
         res.status(200).json({
             message: 'Graph data fetched.',
-            savings: groupByDate(savingsLogs),
-            loan: groupByDate(loanLogs),
+            type,
+            granularity,
+            year: selectedYear,
+            availableYears,
+            points: paginatedPoints,
+            pagination: {
+                page,
+                limit,
+                totalPoints,
+                totalPages,
+                hasMore: startIndex > 0,
+            },
         });
     } catch (err) {
         console.error('getGraphData error:', err);
