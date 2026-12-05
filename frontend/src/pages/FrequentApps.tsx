@@ -8,13 +8,14 @@ import {
   Platform,
   Image,
   RefreshControl,
+  StyleSheet,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getInstalledApps } from 'react-native-get-app-list';
-import tw from 'tailwind-react-native-classnames';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
 import SendIntentAndroid from 'react-native-send-intent';
+import { colors } from '../theme/theme';
 
 interface InstalledApp {
   appName: string;
@@ -60,7 +61,7 @@ export default function FrequentApps({ setActiveSection }: Props) {
       const data = await getInstalledApps();
       const filtered = data.filter(
         (a: any) => a.packageName !== 'com.anonymous.expense_tracker' && a.appName
-      )
+      );
 
       const formatted = filtered.map((a: any) => ({
         appName: a.appName || a.label,
@@ -70,17 +71,13 @@ export default function FrequentApps({ setActiveSection }: Props) {
           : a.icon
             ? `data:image/png;base64,${a.icon}`
             : null,
-      }))
-      
-      // Sort by app name for better UX
-      formatted.sort((a, b) => a.appName.localeCompare(b.appName))
-      setInstalledApps(formatted)
+      }));
+
+      formatted.sort((a: InstalledApp, b: InstalledApp) => a.appName.localeCompare(b.appName));
+      setInstalledApps(formatted);
     } catch (err) {
       console.error('Error fetching apps:', err);
-      Toast.show({
-        type: 'error',
-        text1: 'Unable to fetch installed apps',
-      });
+      Toast.show({ type: 'error', text1: 'Unable to fetch installed apps' });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -95,8 +92,7 @@ export default function FrequentApps({ setActiveSection }: Props) {
       }
     } catch (e) {
       console.error('Error loading frequent apps', e);
-    }
-    finally {
+    } finally {
       setFrequentLoaded(true);
     }
   };
@@ -117,7 +113,7 @@ export default function FrequentApps({ setActiveSection }: Props) {
       setFrequentApps(updated);
       await saveFrequentApps(updated);
       setEditMode(false);
-      Toast.show({ type: 'success', text1: 'Added to Frequent Apps' });
+      Toast.show({ type: 'success', text1: 'Added to Redirection Apps' });
     } catch {
       Toast.show({ type: 'error', text1: 'Error adding app' });
     }
@@ -130,14 +126,13 @@ export default function FrequentApps({ setActiveSection }: Props) {
       await saveFrequentApps(updated);
       setEditMode(false);
       if (updated.length === 0) setEditMode(true);
-      Toast.show({ type: 'info', text1: 'Removed from Frequent Apps' });
+      Toast.show({ type: 'info', text1: 'Removed from Redirection Apps' });
     } catch {
       Toast.show({ type: 'error', text1: 'Error removing app' });
     }
   };
 
   const isFrequent = (pkg: string) => frequentApps.some((a) => a.packageName === pkg);
-
   const toggleEditMode = () => setEditMode((prev) => !prev);
 
   const onRefresh = () => {
@@ -147,9 +142,9 @@ export default function FrequentApps({ setActiveSection }: Props) {
 
   if (loading || refreshing || !frequentLoaded) {
     return (
-      <View style={tw`flex-1 justify-center items-center bg-white`}>
-        <ActivityIndicator size="large" color="#2563EB" />
-        <Text>Loading apps...</Text>
+      <View style={styles.loader}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={styles.loaderText}>Loading installed apps...</Text>
       </View>
     );
   }
@@ -161,15 +156,21 @@ export default function FrequentApps({ setActiveSection }: Props) {
 
   return (
     <View>
-      <TouchableOpacity onPress={() => setActiveSection(null)} style={tw`mb-3`}>
-        <Text style={tw`text-blue-500 text-sm`}>← Back</Text>
-      </TouchableOpacity>
+      <View style={styles.topRow}>
+        <TouchableOpacity onPress={() => setActiveSection(null)} style={styles.backRow}>
+          <Ionicons name="arrow-back" size={16} color={colors.primary} />
+          <Text style={styles.backText}>Back to Actions</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={toggleEditMode} style={styles.editPill}>
+          <Ionicons name={editMode ? 'checkmark' : 'create-outline'} size={14} color={colors.primary} />
+          <Text style={styles.editPillText}>{editMode ? 'Done' : 'Edit'}</Text>
+        </TouchableOpacity>
+      </View>
 
       {displayedApps.length === 0 ? (
-        <View style={tw`flex-1 justify-center items-center`}>
-          <Text style={tw`text-gray-500 text-center`}>
-            No frequent apps added yet.
-          </Text>
+        <View style={styles.emptyWrap}>
+          <Text style={styles.emptyText}>No redirection apps added yet.</Text>
         </View>
       ) : (
         <FlatList
@@ -177,11 +178,9 @@ export default function FrequentApps({ setActiveSection }: Props) {
           keyExtractor={(item) => item.packageName}
           numColumns={4}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={tw`pb-4`}
-          style={{ maxHeight: 400 }}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-          }
+          contentContainerStyle={{ paddingBottom: 16 }}
+          style={{ maxHeight: 390 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           renderItem={({ item }) => {
             const iconUri =
               item.icon && !item.icon.startsWith('data:')
@@ -190,9 +189,9 @@ export default function FrequentApps({ setActiveSection }: Props) {
 
             return (
               <TouchableOpacity
-                style={tw`w-1/4 p-2 items-center`}
+                style={styles.appCell}
                 onLongPress={toggleEditMode}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
                 onPress={async () => {
                   if (editMode) {
                     if (isFrequent(item.packageName)) {
@@ -214,54 +213,27 @@ export default function FrequentApps({ setActiveSection }: Props) {
                   }
                 }}
               >
-                <View style={tw`relative`}>
+                <View style={{ position: 'relative' }}>
                   {iconUri ? (
-                    <Image
-                      source={{ uri: iconUri }}
-                      style={{
-                        width: 55,
-                        height: 55,
-                        borderRadius: 55 / 2, // 🟢 Circular icon
-                        borderWidth: 1,
-                        borderColor: '#e5e7eb',
-                      }}
-                      resizeMode="cover"
-                    />
+                    <Image source={{ uri: iconUri }} style={styles.appIcon} resizeMode="cover" />
                   ) : (
-                    <View
-                      style={tw`w-14 h-14 bg-gray-200 rounded-full justify-center items-center border border-gray-300`}
-                    >
-                      <Text style={tw`text-gray-600 text-xs`}>
-                        {item.appName[0]}
-                      </Text>
+                    <View style={styles.fallbackIcon}>
+                      <Text style={styles.fallbackText}>{item.appName[0]}</Text>
                     </View>
                   )}
 
                   {editMode && (
-                    <View
-                      style={tw`absolute -top-1 -right-1 bg-white rounded-full`}
-                    >
+                    <View style={styles.badge}>
                       <Ionicons
-                        name={
-                          isFrequent(item.packageName)
-                            ? 'remove-circle'
-                            : 'add-circle'
-                        }
-                        size={22}
-                        color={
-                          isFrequent(item.packageName)
-                            ? '#ef4444'
-                            : '#22c55e'
-                        }
+                        name={isFrequent(item.packageName) ? 'remove-circle' : 'add-circle'}
+                        size={20}
+                        color={isFrequent(item.packageName) ? colors.rose : colors.emerald}
                       />
                     </View>
                   )}
                 </View>
 
-                <Text
-                  style={tw`text-xs text-gray-800 text-center mt-1`}
-                  numberOfLines={1}
-                >
+                <Text style={styles.appLabel} numberOfLines={1}>
                   {item.appName}
                 </Text>
               </TouchableOpacity>
@@ -272,3 +244,94 @@ export default function FrequentApps({ setActiveSection }: Props) {
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  loader: {
+    height: 220,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loaderText: {
+    marginTop: 8,
+    color: colors.textSecondary,
+    fontSize: 13,
+  },
+  topRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  backText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  editPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  editPillText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 4,
+  },
+  emptyWrap: {
+    height: 160,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: colors.textMuted,
+    fontSize: 14,
+  },
+  appCell: {
+    width: '25%',
+    padding: 8,
+    alignItems: 'center',
+  },
+  appIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  fallbackIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: colors.primarySoft,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fallbackText: {
+    color: colors.primary,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+  },
+  appLabel: {
+    fontSize: 11,
+    color: colors.text,
+    textAlign: 'center',
+    marginTop: 6,
+    fontWeight: '500',
+  },
+});

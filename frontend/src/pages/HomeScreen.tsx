@@ -2,27 +2,24 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import {
   View,
   Text,
-  SafeAreaView,
   ActivityIndicator,
   RefreshControl,
   ScrollView,
   TouchableOpacity,
   Dimensions,
+  StyleSheet,
 } from 'react-native'
 import { Picker } from '@react-native-picker/picker'
 import { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { RootStackParamList } from '../router/MainRoutes'
-import tw from 'tailwind-react-native-classnames'
-import { Card } from 'react-native-paper'
 import apiClient from '../axios/axiosInterceptor'
 import { endpoints } from '../axios/endpoint'
 import Toast from 'react-native-toast-message'
 import { useDashboard } from '../context/DashboardContext'
 import { LineChart, PieChart } from 'react-native-chart-kit'
-
-// Icons
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import FontAwesome5 from '@expo/vector-icons/FontAwesome5'
+import { Ionicons } from '@expo/vector-icons'
+import { colors, cardShadow, softShadow, formatINR } from '../theme/theme'
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Home'>
 
@@ -43,12 +40,11 @@ type GraphPoint = {
   series2: number
 }
 
-// Dynamic color generator using HSL for visually distinct, pleasant colors
 const generateColor = (index: number, total: number): string => {
+  const palette = ['#4F46E5', '#0EA5E9', '#8B5CF6', '#EC4899', '#F59E0B', '#14B8A6', '#6366F1']
+  if (index < palette.length) return palette[index]
   const hue = (index * 360 / Math.max(total, 1)) % 360
-  const saturation = 65 + (index % 3) * 10 // 65-85%
-  const lightness = 45 + (index % 2) * 10 // 45-55%
-  return `hsl(${hue}, ${saturation}%, ${lightness}%)`
+  return `hsl(${hue}, 70%, 50%)`
 }
 
 const screenWidth = Dimensions.get('window').width
@@ -83,12 +79,12 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       const res = await apiClient.get(endpoints.categoryEndpoint)
       const all = res.data.categories || []
-      let top = all.filter(
+      const top = all.filter(
         (item: Category) =>
           item.name.toLowerCase() === 'savings' || item.name.toLowerCase() === 'loan'
       )
 
-      top.sort((a: any, b: any) => {
+      top.sort((a: Category, b: Category) => {
         const order = ['savings', 'loan']
         return order.indexOf(a.name.toLowerCase()) - order.indexOf(b.name.toLowerCase())
       })
@@ -105,7 +101,7 @@ export default function HomeScreen({ navigation }: Props) {
         Toast.show({
           type: 'info',
           text1: 'No categories found',
-          text2: 'Please initiate categories to begin',
+          text2: 'Open menu to initialize categories',
         })
       }
     } catch (error: any) {
@@ -195,104 +191,135 @@ export default function HomeScreen({ navigation }: Props) {
     setRefreshing(false)
   }, [activeTab, fetchGraphData])
 
-  const renderCategoryCard = (item: Category) => {
+  const totalBudget = useMemo(() => {
+    const savings = topCategories.find(c => c.name.toLowerCase() === 'savings')?.amount || 0
+    const restSum = otherCategories.reduce((sum, c) => sum + (c.amount || 0), 0)
+    return savings + restSum
+  }, [topCategories, otherCategories])
+
+  const renderTrendBadge = (item: Category, isHero = false) => {
+    if (!item.trend) return null
     const name = item.name.toLowerCase()
     const isSavings = name === 'savings'
     const isLoan = name === 'loan'
+    const isUp = item.trend.direction === 'up'
 
-    const renderArrow = () => {
-      if (!item.trend) return null;
-      const { direction } = item.trend;
-
-      let color = 'gray';
-      if (isSavings) {
-        color = direction === 'up' ? 'green' : 'red';
-      } else if (isLoan) {
-        color = direction === 'up' ? 'red' : 'green';
-      }
-
-      return (
-        <MaterialIcons
-          name={direction === 'up' ? 'arrow-upward' : 'arrow-downward'}
-          size={18}
-          color={color}
-          style={tw`ml-1`}
-        />
-      );
-    };
+    const isGood = isLoan ? !isUp : isUp
+    const tintColor = isHero
+      ? isGood ? '#6EE7B7' : '#FCA5A5'
+      : isGood ? colors.emerald : colors.rose
+    const bgColor = isHero
+      ? 'rgba(255,255,255,0.14)'
+      : isGood ? colors.emeraldSoft : colors.roseSoft
 
     return (
-      <Card
-        key={item._id}
-        style={[
-          tw`m-2 flex-1 rounded-2xl`,
-          {
-            elevation: 4,
-            backgroundColor: '#fff',
-            shadowColor: '#000',
-            shadowOpacity: 0.1,
-            shadowRadius: 10,
-          },
-        ]}
-      >
-        <View style={tw`p-4`}>
-          <View style={tw`flex-row justify-between items-center`}>
-            <View style={tw`flex-row items-center`}>
-              {isSavings ? (
-                <MaterialIcons name="savings" size={24} color="#4B5563" />
-              ) : isLoan ? (
-                <FontAwesome5 name="money-check-alt" size={22} color="#4B5563" />
-              ) : (
-                <Text style={tw`text-lg font-semibold text-gray-800`}>{item.name}</Text>
-              )}
-            </View>
-            <View style={tw`flex-row items-center`}>
-              <Text style={tw`text-lg font-bold text-blue-600`}>₹{item.amount}</Text>
-              {renderArrow()}
-            </View>
-          </View>
-        </View>
-      </Card>
+      <View style={[styles.trendBadge, { backgroundColor: bgColor }]}>
+        <MaterialIcons
+          name={isUp ? 'trending-up' : 'trending-down'}
+          size={14}
+          color={tintColor}
+        />
+      </View>
     )
   }
 
-  const renderEmpty = () => (
-    <View style={tw`flex-1 justify-center items-center mt-20 px-6`}>
-      <Text style={tw`text-xl text-center text-gray-600 font-semibold`}>
-        No categories found
-      </Text>
-      <Text style={tw`text-sm text-center text-gray-500 mt-2`}>
-        Please initiate categories from the setup screen.
-      </Text>
-    </View>
-  )
+  const renderHeroSummary = () => {
+    const savingsCat = topCategories.find(c => c.name.toLowerCase() === 'savings')
+    const loanCat = topCategories.find(c => c.name.toLowerCase() === 'loan')
 
-  const renderTabs = () => (
-    <View style={tw`px-4 py-3`}>
-      <View style={[tw`flex-row rounded-xl p-1`, { backgroundColor: '#E5E7EB' }]}>
+    return (
+      <View style={[styles.heroCard, cardShadow]}>
+        <View style={styles.heroHeader}>
+          <View>
+            <Text style={styles.heroLabel}>Total Available Balance</Text>
+            <Text style={styles.heroAmount}>{formatINR(totalBudget)}</Text>
+          </View>
+          <View style={styles.heroIconWrap}>
+            <Ionicons name="shield-checkmark" size={22} color="#C7D2FE" />
+          </View>
+        </View>
+
+        <View style={styles.heroDivider} />
+
+        <View style={styles.heroStatsRow}>
+          <View style={styles.heroStatBox}>
+            <View style={styles.heroStatTop}>
+              <Text style={styles.heroStatLabel}>Savings</Text>
+              {savingsCat ? renderTrendBadge(savingsCat, true) : null}
+            </View>
+            <Text style={styles.heroStatValue}>{formatINR(savingsCat?.amount || 0)}</Text>
+          </View>
+
+          <View style={styles.heroStatSpacer} />
+
+          <View style={styles.heroStatBox}>
+            <View style={styles.heroStatTop}>
+              <Text style={styles.heroStatLabel}>Loan</Text>
+              {loanCat ? renderTrendBadge(loanCat, true) : null}
+            </View>
+            <Text style={[styles.heroStatValue, { color: '#FCA5A5' }]}>
+              {formatINR(loanCat?.amount || 0)}
+            </Text>
+          </View>
+        </View>
+      </View>
+    )
+  }
+
+  const renderCategoryTile = (item: Category, index: number) => {
+    const accent = generateColor(index, otherCategories.length)
+    return (
+      <View key={item._id} style={styles.tileWrapper}>
+        <View style={[styles.categoryTile, softShadow]}>
+          <View style={styles.tileTopRow}>
+            <View style={[styles.tileAvatar, { backgroundColor: `${accent}18` }]}>
+              <Text style={[styles.tileAvatarText, { color: accent }]}>
+                {item.name.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+            {renderTrendBadge(item)}
+          </View>
+
+          <Text style={styles.tileName} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <Text style={styles.tileAmount}>{formatINR(item.amount)}</Text>
+        </View>
+      </View>
+    )
+  }
+
+  const renderSegmentedTabs = () => (
+    <View style={styles.tabContainer}>
+      <View style={styles.tabBar}>
         <TouchableOpacity
           onPress={() => setActiveTab('dashboard')}
-          style={[
-            tw`flex-1 py-2 rounded-lg items-center`,
-            activeTab === 'dashboard' ? { backgroundColor: '#fff', elevation: 2 } : {},
-          ]}
+          activeOpacity={0.8}
+          style={[styles.tabPill, activeTab === 'dashboard' && styles.tabPillActive]}
         >
-          <Text style={[
-            tw`text-sm font-semibold`,
-            { color: activeTab === 'dashboard' ? '#1F2937' : '#6B7280' }
-          ]}>Dashboard</Text>
+          <Ionicons
+            name="apps-outline"
+            size={16}
+            color={activeTab === 'dashboard' ? colors.primary : colors.textSecondary}
+          />
+          <Text style={[styles.tabText, activeTab === 'dashboard' && styles.tabTextActive]}>
+            Overview
+          </Text>
         </TouchableOpacity>
+
         <TouchableOpacity
           onPress={() => setActiveTab('graphs')}
-          style={[
-            tw`flex-1 py-2 rounded-lg items-center`,
-            activeTab === 'graphs' ? { backgroundColor: '#fff', elevation: 2 } : {},
-          ]}
+          activeOpacity={0.8}
+          style={[styles.tabPill, activeTab === 'graphs' && styles.tabPillActive]}
         >
-          <Text style={[
-            tw`text-sm font-semibold`,
-            { color: activeTab === 'graphs' ? '#1F2937' : '#6B7280' }
-          ]}>Graphs</Text>
+          <Ionicons
+            name="analytics-outline"
+            size={16}
+            color={activeTab === 'graphs' ? colors.primary : colors.textSecondary}
+          />
+          <Text style={[styles.tabText, activeTab === 'graphs' && styles.tabTextActive]}>
+            Analytics
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -308,8 +335,8 @@ export default function HomeScreen({ navigation }: Props) {
     const isSavingsLoan = graphType === 'savings_vs_loan'
     const series1Label = isSavingsLoan ? 'Savings' : 'Income'
     const series2Label = isSavingsLoan ? 'Loan' : 'Expense'
-    const series1Color = '#10B981'
-    const series2Color = '#EF4444'
+    const series1Color = colors.emerald
+    const series2Color = colors.rose
 
     const labels = graphPoints.map(p => p.label)
     const series1Values = graphPoints.map(p => p.series1)
@@ -318,47 +345,42 @@ export default function HomeScreen({ navigation }: Props) {
     const maxVal = Math.max(1, ...series1Values, ...series2Values)
     const yTicks = [maxVal, maxVal * 0.75, maxVal * 0.5, maxVal * 0.25, 0]
 
-    // Ensure at least one non-zero value to prevent chart crash
     const safeSeries1 = series1Values.every(v => v === 0) ? series1Values.map(() => 0.01) : series1Values
     const safeSeries2 = series2Values.every(v => v === 0) ? series2Values.map(() => 0.01) : series2Values
     const chartWidth = Math.max(screenWidth - 104, labels.length * POINT_WIDTH)
 
     return (
       <View onTouchStart={() => selectedGraphPoint && setSelectedGraphPoint(null)}>
+        <Text style={styles.sectionTitle}>Trend Analysis</Text>
+
         {/* Graph Type Toggle */}
-        <View style={tw`flex-row bg-gray-100 rounded-xl p-1 mb-3`}>
+        <View style={styles.segmentWrap}>
           <TouchableOpacity
             onPress={() => setGraphType('savings_vs_loan')}
-            style={[
-              tw`flex-1 py-2 rounded-lg items-center`,
-              isSavingsLoan ? tw`bg-white` : null,
-            ]}
+            style={[styles.segmentBtn, isSavingsLoan && styles.segmentBtnActive]}
           >
-            <Text style={[tw`text-xs font-semibold`, { color: isSavingsLoan ? '#1F2937' : '#6B7280' }]}>
+            <Text style={[styles.segmentText, isSavingsLoan && styles.segmentTextActive]}>
               Savings vs Loan
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => setGraphType('income_vs_expense')}
-            style={[
-              tw`flex-1 py-2 rounded-lg items-center`,
-              !isSavingsLoan ? tw`bg-white` : null,
-            ]}
+            style={[styles.segmentBtn, !isSavingsLoan && styles.segmentBtnActive]}
           >
-            <Text style={[tw`text-xs font-semibold`, { color: !isSavingsLoan ? '#1F2937' : '#6B7280' }]}>
+            <Text style={[styles.segmentText, !isSavingsLoan && styles.segmentTextActive]}>
               Income vs Expense
             </Text>
           </TouchableOpacity>
         </View>
 
         {/* Granularity & Year Dropdowns */}
-        <View style={tw`flex-row mb-3`}>
-          <View style={tw`flex-1 mr-2 border border-gray-200 rounded-xl bg-gray-50 justify-center`}>
+        <View style={styles.dropdownRow}>
+          <View style={[styles.pickerBox, { marginRight: granularity !== 'yearly' ? 10 : 0 }]}>
             <Picker
               selectedValue={granularity}
               onValueChange={(val: 'daily' | 'monthly' | 'yearly') => setGranularity(val)}
-              style={{ height: 56, width: '100%' }}
-              dropdownIconColor="#4B5563"
+              style={styles.pickerStyle}
+              dropdownIconColor={colors.textSecondary}
             >
               <Picker.Item label="Daily" value="daily" />
               <Picker.Item label="Monthly" value="monthly" />
@@ -367,13 +389,13 @@ export default function HomeScreen({ navigation }: Props) {
           </View>
 
           {granularity !== 'yearly' && (
-            <View style={tw`flex-1 border border-gray-200 rounded-xl bg-gray-50 justify-center`}>
+            <View style={styles.pickerBox}>
               <Picker
                 selectedValue={selectedYear}
                 onValueChange={(val: number) => setSelectedYear(Number(val))}
-                style={{ height: 56, width: '100%' }}
+                style={styles.pickerStyle}
                 enabled={availableYears.length > 0}
-                dropdownIconColor="#4B5563"
+                dropdownIconColor={colors.textSecondary}
               >
                 {(availableYears.length > 0 ? availableYears : [selectedYear]).map(yr => (
                   <Picker.Item key={yr} label={String(yr)} value={yr} />
@@ -384,56 +406,44 @@ export default function HomeScreen({ navigation }: Props) {
         </View>
 
         {/* Fixed Legend */}
-        <View style={tw`flex-row justify-center items-center mb-2`}>
-          <View style={tw`flex-row items-center mr-4`}>
-            <View style={[tw`w-3 h-3 rounded-full mr-1`, { backgroundColor: series1Color }]} />
-            <Text style={tw`text-xs font-medium text-gray-700`}>{series1Label}</Text>
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: series1Color }]} />
+            <Text style={styles.legendText}>{series1Label}</Text>
           </View>
-          <View style={tw`flex-row items-center`}>
-            <View style={[tw`w-3 h-3 rounded-full mr-1`, { backgroundColor: series2Color }]} />
-            <Text style={tw`text-xs font-medium text-gray-700`}>{series2Label}</Text>
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, { backgroundColor: series2Color }]} />
+            <Text style={styles.legendText}>{series2Label}</Text>
           </View>
         </View>
 
         {loadingMoreGraph ? (
-          <View style={tw`flex-row items-center justify-center mb-1`}>
-            <ActivityIndicator size="small" color="#2563EB" />
-            <Text style={tw`text-xs text-gray-500 ml-2`}>Loading older data...</Text>
+          <View style={styles.loadingMoreRow}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={styles.loadingMoreText}>Loading older data...</Text>
           </View>
         ) : null}
 
         {graphLoading ? (
-          <View style={[tw`items-center justify-center`, { height: 220 }]}>
-            <ActivityIndicator size="large" color="#2563EB" />
-            <Text style={tw`text-xs text-gray-500 mt-2`}>Loading graph...</Text>
+          <View style={styles.chartPlaceholder}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.loadingMoreText}>Loading graph...</Text>
           </View>
         ) : graphPoints.length === 0 ? (
-          <View style={[tw`items-center justify-center`, { height: 220 }]}>
-            <Text style={tw`text-gray-400`}>No data available for selected filters</Text>
+          <View style={styles.chartPlaceholder}>
+            <Ionicons name="bar-chart-outline" size={32} color={colors.textMuted} />
+            <Text style={styles.emptyChartText}>No data available for selected filters</Text>
           </View>
         ) : (
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-            {/* Fixed Y-axis numbers */}
-            <View
-              style={{
-                width: 52,
-                height: 220,
-                justifyContent: 'space-between',
-                paddingTop: 12,
-                paddingBottom: 34,
-                paddingRight: 4,
-                backgroundColor: '#ffffff',
-                zIndex: 10,
-              }}
-            >
+          <View style={styles.chartBodyRow}>
+            <View style={styles.yAxisColumn}>
               {yTicks.map((tick, idx) => (
-                <Text key={idx} style={{ fontSize: 10, color: '#6B7280', textAlign: 'right' }} numberOfLines={1}>
+                <Text key={idx} style={styles.yAxisTick} numberOfLines={1}>
                   {formatYAxisLabel(tick)}
                 </Text>
               ))}
             </View>
 
-            {/* Horizontally scrollable lines & dates (backward scroll loads older pages) */}
             <ScrollView
               ref={chartScrollRef}
               horizontal
@@ -470,12 +480,12 @@ export default function HomeScreen({ navigation }: Props) {
                       {
                         data: safeSeries1,
                         color: () => series1Color,
-                        strokeWidth: 2,
+                        strokeWidth: 2.5,
                       },
                       {
                         data: safeSeries2,
                         color: () => series2Color,
-                        strokeWidth: 2,
+                        strokeWidth: 2.5,
                       },
                     ],
                   }}
@@ -487,14 +497,14 @@ export default function HomeScreen({ navigation }: Props) {
                   withShadow={false}
                   bezier={labels.length > 1}
                   chartConfig={{
-                    backgroundColor: '#ffffff',
-                    backgroundGradientFrom: '#ffffff',
-                    backgroundGradientTo: '#ffffff',
+                    backgroundColor: colors.surface,
+                    backgroundGradientFrom: colors.surface,
+                    backgroundGradientTo: colors.surface,
                     decimalPlaces: 0,
-                    color: (opacity = 1) => `rgba(31, 41, 55, ${opacity})`,
-                    labelColor: (opacity = 1) => `rgba(107, 114, 128, ${opacity})`,
+                    color: (opacity = 1) => `rgba(15, 23, 42, ${opacity})`,
+                    labelColor: (opacity = 1) => `rgba(100, 116, 139, ${opacity})`,
                     style: { borderRadius: 16 },
-                    propsForDots: { r: '3.5', strokeWidth: '1', stroke: '#fafafa' },
+                    propsForDots: { r: '3.5', strokeWidth: '1.5', stroke: '#ffffff' },
                   }}
                   onDataPointClick={({ index, value, dataset, x, y }) => {
                     const pt = graphPoints[index]
@@ -513,18 +523,16 @@ export default function HomeScreen({ navigation }: Props) {
                 {selectedGraphPoint ? (
                   <View
                     pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: Math.min(Math.max(selectedGraphPoint.x - 48 - 36, 4), chartWidth - 48 - 90),
-                      top: Math.max(selectedGraphPoint.y - 34, 4),
-                      backgroundColor: '#1F2937',
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 6,
-                    }}
+                    style={[
+                      styles.tooltipPill,
+                      {
+                        left: Math.min(Math.max(selectedGraphPoint.x - 48 - 36, 4), chartWidth - 48 - 90),
+                        top: Math.max(selectedGraphPoint.y - 34, 4),
+                      },
+                    ]}
                   >
-                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>
-                      ₹{selectedGraphPoint.value.toLocaleString('en-IN')}
+                    <Text style={styles.tooltipText}>
+                      {formatINR(selectedGraphPoint.value)}
                     </Text>
                   </View>
                 ) : null}
@@ -544,18 +552,18 @@ export default function HomeScreen({ navigation }: Props) {
       const categoryNameLower = cat.name.toLowerCase()
 
       if (categoryNameLower === 'loan') {
-        color = '#EF4444'
+        color = colors.rose
       } else if (categoryNameLower === 'savings') {
-        color = '#10B981'
+        color = colors.emerald
       } else {
         color = generateColor(index, total)
       }
 
       return {
-        name: cat.name.length > 6 ? cat.name.substring(0, 6) + '...' : cat.name,
+        name: cat.name.length > 7 ? cat.name.substring(0, 6) + '...' : cat.name,
         amount: cat.amount,
         color,
-        legendFontColor: '#4B5563',
+        legendFontColor: colors.textSecondary,
         legendFontSize: 12,
       }
     })
@@ -564,59 +572,53 @@ export default function HomeScreen({ navigation }: Props) {
   const renderPieChart = () => {
     if (pieData.length === 0) {
       return (
-        <View style={[tw`items-center justify-center`, { height: 200 }]}>
-          <Text style={tw`text-gray-400`}>No category data available</Text>
+        <View style={styles.chartPlaceholder}>
+          <Text style={styles.emptyChartText}>No category data available</Text>
         </View>
       )
     }
 
     return (
-      <View onTouchStart={() => selectedGraphPoint && setSelectedGraphPoint(null)}>
-        <Text style={tw`text-base font-bold text-gray-800 mb-3 px-1`}>Category Distribution</Text>
+      <View>
+        <Text style={styles.sectionTitle}>Category Distribution</Text>
         <PieChart
           data={pieData}
-          width={screenWidth - 40}
-          height={220}
+          width={screenWidth - 64}
+          height={210}
           chartConfig={{
-            color: (opacity = 1) => `rgba(0, 0, 0, ${opacity})`,
+            color: (opacity = 1) => `rgba(15, 23, 42, ${opacity})`,
           }}
           accessor="amount"
           backgroundColor="transparent"
-          paddingLeft="15"
+          paddingLeft="10"
           absolute
         />
       </View>
     )
   }
 
-  const renderGraphsTab = () => {
-    return (
-      <ScrollView
-        style={tw`flex-1`}
-        contentContainerStyle={tw`px-4 pb-10`}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={['#2563EB']}
-          />
-        }
-      >
-        <View style={[tw`bg-white rounded-2xl p-4 mb-4`, { elevation: 2 }]}>
-          {renderLineChart()}
-        </View>
-        <View style={[tw`bg-white rounded-2xl p-4`, { elevation: 2 }]}>
-          {renderPieChart()}
-        </View>
-      </ScrollView>
-    )
-  }
+  const renderGraphsTab = () => (
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.scrollContent}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+      }
+    >
+      <View style={[styles.card, cardShadow, { marginBottom: 16 }]}>
+        {renderLineChart()}
+      </View>
+      <View style={[styles.card, cardShadow]}>
+        {renderPieChart()}
+      </View>
+    </ScrollView>
+  )
 
   const renderDashboardTab = () => {
     if (loading) {
       return (
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: -60 }}>
-          <ActivityIndicator size="large" color="#2563EB" />
+        <View style={styles.centerLoader}>
+          <ActivityIndicator size="large" color={colors.primary} />
         </View>
       )
     }
@@ -624,66 +626,421 @@ export default function HomeScreen({ navigation }: Props) {
     if (topCategories.length + otherCategories.length === 0) {
       return (
         <ScrollView
-          contentContainerStyle={tw`flex-1`}
+          contentContainerStyle={styles.emptyWrap}
           refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={['#2563EB']}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
           }
         >
-          {renderEmpty()}
+          <View style={[styles.emptyCard, softShadow]}>
+            <View style={styles.emptyIcon}>
+              <Ionicons name="wallet-outline" size={32} color={colors.primary} />
+            </View>
+            <Text style={styles.emptyTitle}>No Categories Yet</Text>
+            <Text style={styles.emptySub}>
+              Tap the menu icon in the top-right corner and choose Reset Data or Add New Categories to start tracking.
+            </Text>
+          </View>
         </ScrollView>
       )
     }
 
     return (
-      <>
-        {topCategories.length > 0 && (
-          <View style={tw`px-4 mb-3`}>
-            <View style={tw`flex-row`}>
-              {topCategories.map(renderCategoryCard)}
-              {topCategories.length === 1 && <View style={tw`m-2 flex-1`} />}
-            </View>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+        }
+      >
+        {renderHeroSummary()}
+
+        {otherCategories.length > 0 && (
+          <View style={styles.categoriesHeader}>
+            <Text style={styles.sectionTitle}>Expense Categories</Text>
+            <Text style={styles.categoryCount}>{otherCategories.length} active</Text>
           </View>
         )}
 
-        <ScrollView
-          style={tw`flex-1`}
-          contentContainerStyle={tw`pb-10 px-4`}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={['#2563EB']}
-            />
-          }
-        >
-          {otherCategories.length > 0 &&
-            otherCategories.map((item) => (
-              <View key={item._id}>{renderCategoryCard(item)}</View>
-            ))}
-        </ScrollView>
-      </>
+        <View style={styles.grid}>
+          {otherCategories.map((item, idx) => renderCategoryTile(item, idx))}
+        </View>
+      </ScrollView>
     )
   }
 
   return (
-    <SafeAreaView style={tw`flex-1 bg-gray-100`}>
-      {renderTabs()}
+    <View style={styles.screen}>
+      {renderSegmentedTabs()}
       {activeTab === 'dashboard' ? renderDashboardTab() : renderGraphsTab()}
-      
-      {/* AI Assistant FAB */}
+
       <TouchableOpacity
         onPress={() => navigation.navigate('Chat')}
-        style={[
-          tw`absolute bottom-6 right-6 w-14 h-14 rounded-full items-center justify-center bg-blue-600`,
-          { elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 }
-        ]}
+        activeOpacity={0.85}
+        style={[styles.aiFab, cardShadow]}
       >
-        <MaterialIcons name="auto-awesome" size={28} color="white" />
+        <MaterialIcons name="auto-awesome" size={20} color={colors.white} />
+        <Text style={styles.aiFabText}>AI Assistant</Text>
       </TouchableOpacity>
-    </SafeAreaView>
+    </View>
   )
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  tabContainer: {
+    paddingHorizontal: 18,
+    paddingBottom: 12,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 16,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  tabPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  tabPillActive: {
+    backgroundColor: colors.surface,
+    ...softShadow,
+  },
+  tabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginLeft: 6,
+  },
+  tabTextActive: {
+    color: colors.primary,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 96,
+  },
+  heroCard: {
+    backgroundColor: '#1E1B4B',
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 22,
+  },
+  heroHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heroLabel: {
+    color: '#C7D2FE',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  heroAmount: {
+    color: colors.white,
+    fontSize: 30,
+    fontWeight: '800',
+    marginTop: 4,
+    letterSpacing: -0.5,
+  },
+  heroIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  heroDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    marginVertical: 16,
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  heroStatBox: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 16,
+    padding: 12,
+  },
+  heroStatSpacer: {
+    width: 12,
+  },
+  heroStatTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  heroStatLabel: {
+    color: '#C7D2FE',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  heroStatValue: {
+    color: '#6EE7B7',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  trendBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  categoriesHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 8,
+  },
+  categoryCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+    marginBottom: 8,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -6,
+  },
+  tileWrapper: {
+    width: '50%',
+    paddingHorizontal: 6,
+    marginBottom: 12,
+  },
+  categoryTile: {
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  tileTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  tileAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tileAvatarText: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  tileName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 4,
+  },
+  tileAmount: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  segmentWrap: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 12,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  segmentBtnActive: {
+    backgroundColor: colors.surface,
+    ...softShadow,
+  },
+  segmentText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  segmentTextActive: {
+    color: colors.primary,
+  },
+  dropdownRow: {
+    flexDirection: 'row',
+    marginBottom: 12,
+  },
+  pickerBox: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
+    justifyContent: 'center',
+  },
+  pickerStyle: {
+    height: 56,
+    width: '100%',
+    color: colors.text,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 10,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginRight: 6,
+  },
+  legendText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  loadingMoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  loadingMoreText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginLeft: 8,
+    marginTop: 4,
+  },
+  chartPlaceholder: {
+    height: 220,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyChartText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    marginTop: 8,
+  },
+  chartBodyRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  yAxisColumn: {
+    width: 52,
+    height: 220,
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    paddingBottom: 34,
+    paddingRight: 4,
+    backgroundColor: colors.surface,
+    zIndex: 10,
+  },
+  yAxisTick: {
+    fontSize: 10,
+    color: colors.textMuted,
+    textAlign: 'right',
+    fontWeight: '500',
+  },
+  tooltipPill: {
+    position: 'absolute',
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  tooltipText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  centerLoader: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 24,
+  },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 24,
+    padding: 28,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  emptyIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 6,
+  },
+  emptySub: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  aiFab: {
+    position: 'absolute',
+    bottom: 24,
+    right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primary,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderRadius: 28,
+  },
+  aiFabText: {
+    color: colors.white,
+    fontWeight: '700',
+    fontSize: 14,
+    marginLeft: 8,
+  },
+})

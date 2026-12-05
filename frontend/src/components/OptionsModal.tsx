@@ -7,13 +7,11 @@ import {
   Keyboard,
   KeyboardEvent,
   Animated,
-  Platform,
-  KeyboardAvoidingView,
   Alert,
+  StyleSheet,
 } from 'react-native';
 import Modal from 'react-native-modal';
 import { Ionicons } from '@expo/vector-icons';
-import tw from 'tailwind-react-native-classnames';
 import OptionSection, { NestedItem } from './OptionSection';
 import CategorySetup from '../pages/CategorySetup';
 import ExpensePayment from '../pages/ExpensePayment';
@@ -26,13 +24,25 @@ import apiClient from '../axios/axiosInterceptor';
 import { endpoints } from '../axios/endpoint';
 import { AxiosError } from 'axios';
 import BorrowMoney from '../pages/BorrowMoney';
+import { colors } from '../theme/theme';
 
 interface Props {
   visible: boolean;
   onClose: () => void;
 }
 
-type Mode = 'init' | 'add' | 'update' | 'delete' | 'expense' | 'loan' | 'frequent' | 'notes' | 'borrow' | 'history' | null;
+type Mode =
+  | 'init'
+  | 'add'
+  | 'update'
+  | 'delete'
+  | 'expense'
+  | 'loan'
+  | 'frequent'
+  | 'notes'
+  | 'borrow'
+  | 'history'
+  | null;
 type UpdateMode = 'permanent' | 'temporary';
 
 const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
@@ -40,7 +50,6 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
   const [updateMode, setUpdateMode] = useState<UpdateMode | undefined>();
   const [expenseType, setExpenseType] = useState<'online' | 'offline' | null>(null);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
-  const [resetKey, setResetKey] = useState(0);
 
   const { refreshDashboard } = useDashboard();
   const keyboardHeight = useRef(new Animated.Value(0)).current;
@@ -48,15 +57,15 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', (e: KeyboardEvent) => {
       Animated.timing(keyboardHeight, {
-        toValue: 270,
-        duration: 250,
+        toValue: e.endCoordinates.height > 0 ? e.endCoordinates.height : 270,
+        duration: 220,
         useNativeDriver: false,
       }).start();
     });
     const hideSub = Keyboard.addListener('keyboardDidHide', () => {
       Animated.timing(keyboardHeight, {
         toValue: 0,
-        duration: 250,
+        duration: 220,
         useNativeDriver: false,
       }).start();
     });
@@ -91,7 +100,7 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
     if (mode) {
       setExpandedSection(null);
     }
-  }, [mode])
+  }, [mode]);
 
   const handleRevertTransaction = async () => {
     Alert.alert(
@@ -217,17 +226,54 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
     }
 
     return (
-      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={{ maxHeight: 480 }}
+      >
         <OptionSection
-          label="Reset Data"
-          onSelect={() => setMode('init')}
-          expanded={expandedSection === 'Reset Data'}
+          label="Pay Expenses"
+          icon="card-outline"
+          iconColor={colors.primary}
+          iconBg={colors.primarySoft}
+          childrenItems={['Online', 'Offline']}
+          onChildSelect={(label) => {
+            setMode('expense');
+            setExpenseType(label.toLowerCase() as 'online' | 'offline');
+          }}
+          expanded={expandedSection === 'Pay Expenses'}
           onExpand={handleExpand}
         />
 
-        {/* ✅ Combined Manage Categories */}
+        <OptionSection
+          label="Pay Loan"
+          icon="cash-outline"
+          iconColor={colors.emerald}
+          iconBg={colors.emeraldSoft}
+          childrenItems={['Online', 'Offline']}
+          onChildSelect={(label) => {
+            setMode('loan');
+            setExpenseType(label.toLowerCase() as 'online' | 'offline');
+          }}
+          expanded={expandedSection === 'Pay Loan'}
+          onExpand={handleExpand}
+        />
+
+        <OptionSection
+          label="Borrow Money"
+          icon="swap-horizontal-outline"
+          iconColor={colors.amber}
+          iconBg={colors.amberSoft}
+          onSelect={() => setMode('borrow')}
+          expanded={expandedSection === 'Borrow Money'}
+          onExpand={handleExpand}
+        />
+
         <OptionSection
           label="Manage Categories"
+          icon="layers-outline"
+          iconColor={colors.sky}
+          iconBg={colors.skySoft}
           childrenItems={categoryItems}
           onChildSelect={(label, parentLabel) => {
             if (label === 'Add New Categories') setMode('add');
@@ -241,38 +287,30 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
         />
 
         <OptionSection
-          label="Pay Expenses"
-          childrenItems={['Online', 'Offline']}
-          onChildSelect={(label) => {
-            setMode('expense');
-            setExpenseType(label.toLowerCase() as 'online' | 'offline');
-          }}
-          expanded={expandedSection === 'Pay Expenses'}
+          label="Transaction History"
+          icon="receipt-outline"
+          iconColor={colors.primary}
+          iconBg={colors.primarySoft}
+          onSelect={() => setMode('history')}
+          expanded={expandedSection === 'Transaction History'}
           onExpand={handleExpand}
         />
 
         <OptionSection
-          label="Pay Loan"
-          childrenItems={['Online', 'Offline']}
-          onChildSelect={(label) => {
-            setMode('loan');
-            setExpenseType(label.toLowerCase() as 'online' | 'offline');
-          }}
-          expanded={expandedSection === 'Pay Loan'}
+          label="Notes"
+          icon="document-text-outline"
+          iconColor={colors.emerald}
+          iconBg={colors.emeraldSoft}
+          onSelect={() => setMode('notes')}
+          expanded={expandedSection === 'Notes'}
           onExpand={handleExpand}
         />
-
-
-        <OptionSection
-          label="Borrow Money"
-          onSelect={() => setMode('borrow')}
-          expanded={expandedSection === 'Borrow Money'}
-          onExpand={handleExpand}
-        />
-
 
         <OptionSection
           label="Redirection Apps"
+          icon="apps-outline"
+          iconColor={colors.sky}
+          iconBg={colors.skySoft}
           onSelect={() => setMode('frequent')}
           expanded={expandedSection === 'Frequent Apps'}
           onExpand={handleExpand}
@@ -280,6 +318,9 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
 
         <OptionSection
           label="Revert Latest Transaction"
+          icon="arrow-undo-outline"
+          iconColor={colors.amber}
+          iconBg={colors.amberSoft}
           onSelect={handleRevertTransaction}
           expanded={expandedSection === 'Revert Latest Transaction'}
           onExpand={handleExpand}
@@ -287,22 +328,21 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
 
         <OptionSection
           label="Run Monthly Rollover"
+          icon="refresh-circle-outline"
+          iconColor={colors.primary}
+          iconBg={colors.primarySoft}
           onSelect={handleRunMonthlyRollover}
           expanded={expandedSection === 'Run Monthly Rollover'}
           onExpand={handleExpand}
         />
 
         <OptionSection
-          label="Notes"
-          onSelect={() => setMode('notes')}
-          expanded={expandedSection === 'Notes'}
-          onExpand={handleExpand}
-        />
-
-        <OptionSection
-          label="Transaction History"
-          onSelect={() => setMode('history')}
-          expanded={expandedSection === 'Transaction History'}
+          label="Reset Data"
+          icon="trash-outline"
+          iconColor={colors.rose}
+          iconBg={colors.roseSoft}
+          onSelect={() => setMode('init')}
+          expanded={expandedSection === 'Reset Data'}
           onExpand={handleExpand}
         />
       </ScrollView>
@@ -310,7 +350,7 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
   };
 
   const getTitle = () => {
-    if (!mode) return 'Main Menu';
+    if (!mode) return 'Quick Actions';
     if (mode === 'borrow') return 'Borrow Money';
     if (mode === 'update') {
       return updateMode === 'permanent'
@@ -319,7 +359,7 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
     }
     if (mode === 'frequent') return 'Redirection Apps';
     if ((mode === 'expense' || mode === 'loan') && expenseType) {
-      return `${mode === 'expense' ? 'Pay Expense' : 'Pay Loan'} ${expenseType === 'online' ? 'Online' : 'Offline'}`;
+      return `${mode === 'expense' ? 'Pay Expense' : 'Pay Loan'} (${expenseType === 'online' ? 'Online' : 'Offline'})`;
     }
     if (mode === 'init') return 'Reset Data';
     if (mode === 'delete') return 'Delete Categories';
@@ -335,17 +375,21 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
       onBackButtonPress={onClose}
       animationIn="slideInUp"
       animationOut="slideOutDown"
-      backdropOpacity={0.3}
+      backdropOpacity={0.35}
       style={{ margin: 0, justifyContent: 'flex-end' }}
       useNativeDriver
     >
       <Animated.View
-        style={[tw`bg-white rounded-t-3xl px-5 pt-5 shadow-lg`, { paddingBottom: Animated.add(keyboardHeight, 32) }]}
+        style={[
+          styles.sheet,
+          { paddingBottom: Animated.add(keyboardHeight, 28) },
+        ]}
       >
-        <View style={tw`flex-row justify-between items-center mb-4`}>
-          <Text style={tw`text-xl font-bold text-gray-900`}>{getTitle()}</Text>
-          <TouchableOpacity onPress={onClose}>
-            <Ionicons name="close" size={26} color="gray" />
+        <View style={styles.dragHandle} />
+        <View style={styles.sheetHeader}>
+          <Text style={styles.sheetTitle}>{getTitle()}</Text>
+          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <Ionicons name="close" size={20} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
         {renderContent()}
@@ -354,5 +398,43 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
     </Modal>
   );
 };
+
+const styles = StyleSheet.create({
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+  },
+  dragHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sheetTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.text,
+    letterSpacing: -0.3,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceAlt,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});
 
 export default OptionsModal;

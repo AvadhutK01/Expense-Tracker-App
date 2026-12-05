@@ -1,10 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Keyboard } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ActivityIndicator,
+  Keyboard,
+  StyleSheet,
+} from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import tw from 'tailwind-react-native-classnames';
+import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import apiClient from '../axios/axiosInterceptor';
 import { endpoints } from '../axios/endpoint';
+import { colors, formatINR } from '../theme/theme';
 
 interface BorrowMoneyProps {
   onBack: () => void;
@@ -29,7 +38,7 @@ const BorrowMoney: React.FC<BorrowMoneyProps> = ({ onBack, onSuccess }) => {
         (c: any) => c.name.toLowerCase() !== 'loan'
       );
       setCategories(filtered);
-    } catch (err) {
+    } catch {
       Toast.show({ type: 'error', text1: 'Failed to load categories' });
     } finally {
       setLoading(false);
@@ -64,47 +73,46 @@ const BorrowMoney: React.FC<BorrowMoneyProps> = ({ onBack, onSuccess }) => {
 
   if (loading) {
     return (
-      <View style={tw`flex-1 justify-center items-center`}>
-        <ActivityIndicator size="large" color="blue" />
+      <View style={styles.loader}>
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
 
   return (
     <View>
-      <TouchableOpacity onPress={() => { Keyboard.dismiss(); onBack(); }} style={tw`mb-3`}>
-        <Text style={tw`text-blue-500 text-sm`}>← Back</Text>
+      <TouchableOpacity
+        onPress={() => {
+          Keyboard.dismiss();
+          onBack();
+        }}
+        style={styles.backRow}
+      >
+        <Ionicons name="arrow-back" size={16} color={colors.primary} />
+        <Text style={styles.backText}>Back to Actions</Text>
       </TouchableOpacity>
 
-      <Text style={tw`mb-2 text-base font-semibold`}>Enter Amount</Text>
+      <Text style={styles.label}>Borrow Amount (₹)</Text>
       <TextInput
-        style={[
-          tw`border border-gray-300 rounded px-3 py-2 mb-6`,
-          { color: 'black' },
-        ]}
+        style={styles.input}
         keyboardType="numeric"
-        placeholder="Enter amount"
-        placeholderTextColor="#999"
+        placeholder="0.00"
+        placeholderTextColor={colors.textMuted}
         value={amount}
         onChangeText={setAmount}
       />
 
-      <Text style={tw`mb-2 text-base font-semibold`}>
-        Select Category to transfer loan amount
-      </Text>
-      <View style={tw`border border-gray-300 rounded mb-6 bg-white`}>
+      <Text style={styles.label}>Transfer To Category</Text>
+      <View style={styles.pickerWrap}>
         <Picker
           selectedValue={selectedCategory}
           onValueChange={(val) => setSelectedCategory(val)}
-          style={{ color: 'black', backgroundColor: 'white' }}
+          style={styles.picker}
+          dropdownIconColor={colors.textSecondary}
         >
-          <Picker.Item label="Select..." value="" />
+          <Picker.Item label="Select category..." value="" />
           {categories.map((cat: any, idx: number) => (
-            <Picker.Item
-              key={idx}
-              label={`${cat.name} (₹${cat.amount})`}
-              value={cat.name}
-            />
+            <Picker.Item key={idx} label={`${cat.name} (${formatINR(cat.amount)})`} value={cat.name} />
           ))}
         </Picker>
       </View>
@@ -112,14 +120,75 @@ const BorrowMoney: React.FC<BorrowMoneyProps> = ({ onBack, onSuccess }) => {
       <TouchableOpacity
         onPress={handleSubmit}
         disabled={submitting}
-        style={tw`bg-blue-600 rounded-xl py-3`}
+        activeOpacity={0.85}
+        style={[styles.submitBtn, submitting && { opacity: 0.6 }]}
       >
-        <Text style={tw`text-center text-white font-semibold`}>
+        <Text style={styles.submitText}>
           {submitting ? 'Processing...' : 'Borrow Money'}
         </Text>
       </TouchableOpacity>
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  loader: {
+    height: 180,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  backText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: colors.text,
+    marginBottom: 14,
+  },
+  pickerWrap: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
+    marginBottom: 20,
+    justifyContent: 'center',
+  },
+  picker: {
+    height: 54,
+    width: '100%',
+    color: colors.text,
+  },
+  submitBtn: {
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    paddingVertical: 15,
+    alignItems: 'center',
+  },
+  submitText: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+});
 
 export default BorrowMoney;

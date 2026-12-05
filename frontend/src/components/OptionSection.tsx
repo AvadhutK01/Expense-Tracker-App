@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, LayoutAnimation, GestureResponderEvent } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  LayoutAnimation,
+  GestureResponderEvent,
+  StyleSheet,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import tw from 'tailwind-react-native-classnames';
+import { colors } from '../theme/theme';
 
 export type NestedItem =
   | string
@@ -12,6 +19,9 @@ export type NestedItem =
 
 interface OptionSectionProps {
   label: string;
+  icon?: keyof typeof Ionicons.glyphMap;
+  iconColor?: string;
+  iconBg?: string;
   childrenItems?: NestedItem[];
   onSelect?: () => void;
   onChildSelect?: (label: string, parentLabel?: string) => void;
@@ -22,12 +32,14 @@ interface OptionSectionProps {
 
 const OptionSection: React.FC<OptionSectionProps> = ({
   label,
+  icon = 'ellipse-outline',
+  iconColor = colors.primary,
+  iconBg = colors.primarySoft,
   childrenItems,
   onSelect,
   onChildSelect,
   expanded,
   onExpand,
-  level = 0,
 }) => {
   const [childExpanded, setChildExpanded] = useState<Record<string, boolean>>({});
 
@@ -41,7 +53,7 @@ const OptionSection: React.FC<OptionSectionProps> = ({
   };
 
   const handleChildExpand = (childLabel: string, e: GestureResponderEvent) => {
-    e.stopPropagation(); 
+    e.stopPropagation();
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setChildExpanded((prev) => ({
       ...prev,
@@ -55,11 +67,13 @@ const OptionSection: React.FC<OptionSectionProps> = ({
         return (
           <TouchableOpacity
             key={index}
-            style={[tw`py-2 flex-row items-center`, { paddingLeft: 20 * depth }]}
+            style={[styles.childRow, { paddingLeft: 18 + 16 * depth }]}
             onPress={() => onChildSelect?.(item, parentLabel)}
+            activeOpacity={0.7}
           >
-            <Text style={tw`text-sm text-gray-600 mr-1`}>•</Text>
-            <Text style={tw`text-sm text-gray-700`}>{item}</Text>
+            <View style={styles.childDot} />
+            <Text style={styles.childText}>{item}</Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.textMuted} />
           </TouchableOpacity>
         );
       }
@@ -69,22 +83,17 @@ const OptionSection: React.FC<OptionSectionProps> = ({
       return (
         <View key={index}>
           <TouchableOpacity
-            style={[
-              tw`flex-row justify-between items-center py-2`,
-              { paddingLeft: 20 * depth },
-            ]}
-            activeOpacity={0.8}
+            style={[styles.childRow, { paddingLeft: 18 + 16 * depth }]}
+            activeOpacity={0.75}
             onPress={(e) => handleChildExpand(item.label, e)}
           >
-            <View style={tw`flex-row items-center`}>
-              <Text style={tw`text-sm text-gray-600 mr-1`}>•</Text>
-              <Text style={tw`text-sm text-gray-700`}>{item.label}</Text>
-            </View>
+            <View style={styles.childDot} />
+            <Text style={[styles.childText, { fontWeight: '600' }]}>{item.label}</Text>
             {item.children && (
               <Ionicons
                 name={isOpen ? 'chevron-up' : 'chevron-down'}
-                size={18}
-                color="gray"
+                size={16}
+                color={colors.textMuted}
               />
             )}
           </TouchableOpacity>
@@ -96,27 +105,95 @@ const OptionSection: React.FC<OptionSectionProps> = ({
   };
 
   return (
-    <View style={tw`mb-1`}>
+    <View style={styles.wrapper}>
       <TouchableOpacity
-        style={tw`flex-row justify-between items-center py-4`}
+        style={[styles.row, expanded && styles.rowExpanded]}
         onPress={handlePress}
-        activeOpacity={0.8}
+        activeOpacity={0.75}
       >
-        <Text style={[tw`text-base text-gray-800`, { marginLeft: level * 10 }]}>
-          {label}
-        </Text>
-        {childrenItems && (
-          <Ionicons
-            name={expanded ? 'chevron-up' : 'chevron-down'}
-            size={20}
-            color="gray"
-          />
-        )}
+        <View style={[styles.iconBox, { backgroundColor: iconBg }]}>
+          <Ionicons name={icon} size={18} color={iconColor} />
+        </View>
+
+        <Text style={styles.label}>{label}</Text>
+
+        <Ionicons
+          name={childrenItems ? (expanded ? 'chevron-up' : 'chevron-down') : 'chevron-forward'}
+          size={18}
+          color={colors.textMuted}
+        />
       </TouchableOpacity>
 
-      {expanded && childrenItems && renderChildren(childrenItems, label)}
+      {expanded && childrenItems && (
+        <View style={styles.childrenBox}>
+          {renderChildren(childrenItems, label)}
+        </View>
+      )}
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  wrapper: {
+    marginBottom: 8,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.bg,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+  },
+  rowExpanded: {
+    borderColor: colors.border,
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
+  },
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  label: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  childrenBox: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderColor: colors.border,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    paddingVertical: 6,
+  },
+  childRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingRight: 14,
+  },
+  childDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+    marginRight: 10,
+  },
+  childText: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.textSecondary,
+    fontWeight: '500',
+  },
+});
 
 export default OptionSection;

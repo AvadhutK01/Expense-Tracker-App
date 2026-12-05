@@ -9,15 +9,17 @@ import {
   FlatList,
   Image,
   Keyboard,
+  StyleSheet,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import tw from 'tailwind-react-native-classnames';
 import Toast from 'react-native-toast-message';
+import { Ionicons } from '@expo/vector-icons';
 import apiClient from '../axios/axiosInterceptor';
 import { endpoints } from '../axios/endpoint';
 import SendIntentAndroid from 'react-native-send-intent';
 import { useDashboard } from '../context/DashboardContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { colors, formatINR } from '../theme/theme';
 
 const PAYTM_PACKAGE = 'net.one97.paytm';
 
@@ -42,14 +44,12 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
 }) => {
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('');
-  const [unFilteredCategories, setUnFilteredCategories] = useState<any[]>([]);
   const [amount, setAmount] = useState('');
   const [transactionNote, setTransactionNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const { showUPIScanner } = useDashboard();
-
   const [frequentApps, setFrequentApps] = useState<InstalledApp[]>([]);
   const [showAppModal, setShowAppModal] = useState(false);
 
@@ -60,7 +60,6 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
   const fetchCategories = async () => {
     try {
       const res = await apiClient.get(endpoints.categoryEndpoint);
-      setUnFilteredCategories(res.data.categories);
       const filtered = res.data.categories.filter(
         (c: any) => c.amount > 0 && c.name.toLowerCase() !== 'loan' && c.isUsedForExpense !== false
       );
@@ -72,12 +71,11 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
     }
   };
 
-  const loadFrequentApps = async (): Promise<{ appName: string; packageName: string; icon?: string }[]> => {
+  const loadFrequentApps = async (): Promise<InstalledApp[]> => {
     try {
       const data = await AsyncStorage.getItem('@frequent_apps');
       if (!data) return [];
       const parsed = JSON.parse(data);
-      // Guard: old format stored plain strings — filter those out
       if (!Array.isArray(parsed)) return [];
       return parsed.filter((item: any) => typeof item === 'object' && item !== null && item.packageName);
     } catch (err) {
@@ -123,20 +121,25 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
       if (type === 'online') {
         const apps = await loadFrequentApps();
         if (apps.length === 0) {
-          Toast.show({ type: 'info', text1: 'Please add an app in Frequent Apps first' });
+          Toast.show({ type: 'info', text1: 'Please add an app in Redirection Apps first' });
           setSubmitting(false);
           return;
         }
         setFrequentApps(apps);
       }
+
       if (isLoanPayment) {
-        await apiClient.post(endpoints.payLoanEndpoint, { name: selectedCategory, amount: amountNum, transaction_note: transactionNote });
+        await apiClient.post(endpoints.payLoanEndpoint, {
+          name: selectedCategory,
+          amount: amountNum,
+          transaction_note: transactionNote,
+        });
       } else {
         await apiClient.patch(endpoints.categoryEndpoint, {
           name: selectedCategory,
           amount: amountNum,
           type: selectedCategory.toLowerCase() === 'loan' ? 'add' : 'subtract',
-          transaction_note: transactionNote
+          transaction_note: transactionNote,
         });
       }
 
@@ -161,49 +164,57 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
 
   if (loading) {
     return (
-      <View style={tw`flex-1 justify-center items-center`}>
-        <ActivityIndicator size="large" color="blue" />
+      <View style={styles.loader}>
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
 
   return (
     <View>
-      <TouchableOpacity onPress={() => { Keyboard.dismiss(); onBack(); }} style={tw`mb-3`}>
-        <Text style={tw`text-blue-500 text-sm`}>← Back</Text>
+      <TouchableOpacity
+        onPress={() => {
+          Keyboard.dismiss();
+          onBack();
+        }}
+        style={styles.backRow}
+      >
+        <Ionicons name="arrow-back" size={16} color={colors.primary} />
+        <Text style={styles.backText}>Back to Actions</Text>
       </TouchableOpacity>
 
-      <Text style={tw`mb-2 text-base font-semibold`}>Select Category</Text>
-      <View style={tw`border border-gray-300 rounded mb-4 bg-white`}>
+      <Text style={styles.label}>Category</Text>
+      <View style={styles.pickerWrap}>
         <Picker
           selectedValue={selectedCategory}
           onValueChange={(val) => setSelectedCategory(val)}
-          style={{ color: 'black', backgroundColor: 'white' }}
+          style={styles.picker}
+          dropdownIconColor={colors.textSecondary}
         >
-          <Picker.Item label="Select..." value="" />
+          <Picker.Item label="Select category..." value="" />
           {categories.map((cat: any, idx: number) => (
-            <Picker.Item key={idx} label={`${cat.name} (₹${cat.amount})`} value={cat.name} />
+            <Picker.Item key={idx} label={`${cat.name} (${formatINR(cat.amount)})`} value={cat.name} />
           ))}
         </Picker>
       </View>
 
-      <Text style={tw`mb-2 text-base font-semibold`}>Enter Amount</Text>
+      <Text style={styles.label}>Amount (₹)</Text>
       <TextInput
-        style={[tw`border border-gray-300 rounded px-3 py-2 mb-4`, { color: 'black' }]}
+        style={styles.input}
         keyboardType="numeric"
-        placeholder="Amount"
-        placeholderTextColor="#999"
+        placeholder="0.00"
+        placeholderTextColor={colors.textMuted}
         value={amount}
         onChangeText={setAmount}
       />
 
       {!isLoanPayment && (
         <>
-          <Text style={tw`mb-2 text-base font-semibold`}>Enter Note (Optional)</Text>
+          <Text style={styles.label}>Note (Optional)</Text>
           <TextInput
-            style={[tw`border border-gray-300 rounded px-3 py-2 mb-6`, { color: 'black' }]}
-            placeholder="Transaction Note"
-            placeholderTextColor="#999"
+            style={[styles.input, { marginBottom: 20 }]}
+            placeholder="What was this payment for?"
+            placeholderTextColor={colors.textMuted}
             value={transactionNote}
             onChangeText={setTransactionNote}
           />
@@ -213,48 +224,35 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
       <TouchableOpacity
         onPress={handlePayment}
         disabled={submitting}
-        style={tw`bg-blue-600 rounded-xl py-3`}
+        activeOpacity={0.85}
+        style={[styles.submitBtn, submitting && { opacity: 0.6 }]}
       >
-        <Text style={tw`text-center text-white font-semibold`}>
-          {submitting ? 'Processing...' : 'Submit'}
+        <Text style={styles.submitText}>
+          {submitting ? 'Processing...' : isLoanPayment ? 'Confirm Loan Payment' : 'Confirm Payment'}
         </Text>
       </TouchableOpacity>
 
-      {/* 🔹 Frequent Apps Modal */}
-      <Modal visible={showAppModal} transparent animationType="slide">
-        <View style={tw`flex-1 bg-black bg-opacity-50 justify-center items-center`}>
-          <View style={tw`bg-white w-11/12 rounded-2xl p-4`}>
-            <Text style={tw`text-center text-base font-semibold mb-3`}>
-              Choose a App
-            </Text>
+      <Modal visible={showAppModal} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.appPickerCard}>
+            <Text style={styles.appPickerTitle}>Choose Payment App</Text>
             <FlatList
               data={frequentApps}
               keyExtractor={(item) => item.packageName}
               numColumns={3}
               renderItem={({ item }) => (
                 <TouchableOpacity
-                  style={tw`w-1/3 p-2 items-center`}
+                  style={styles.appItem}
                   onPress={() => openSelectedApp(item.packageName)}
                 >
                   {item.icon ? (
-                    <Image
-                      source={{ uri: item.icon }}
-                      style={{ width: 55, height: 55, borderRadius: 55 / 2 }}
-                      resizeMode="cover"
-                    />
+                    <Image source={{ uri: item.icon }} style={styles.appIcon} resizeMode="cover" />
                   ) : (
-                    <View
-                      style={tw`w-14 h-14 bg-gray-200 rounded-full justify-center items-center border border-gray-300`}
-                    >
-                      <Text style={tw`text-gray-600 text-xs`}>
-                        {item.appName[0]}
-                      </Text>
+                    <View style={styles.appFallback}>
+                      <Text style={styles.appFallbackText}>{item.appName[0]}</Text>
                     </View>
                   )}
-                  <Text
-                    style={tw`text-xs text-gray-800 text-center mt-1`}
-                    numberOfLines={1}
-                  >
+                  <Text style={styles.appName} numberOfLines={1}>
                     {item.appName}
                   </Text>
                 </TouchableOpacity>
@@ -266,5 +264,117 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  loader: {
+    height: 180,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  backText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginBottom: 6,
+  },
+  pickerWrap: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
+    marginBottom: 14,
+    justifyContent: 'center',
+  },
+  picker: {
+    height: 54,
+    width: '100%',
+    color: colors.text,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: colors.text,
+    marginBottom: 14,
+  },
+  submitBtn: {
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    paddingVertical: 15,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  submitText: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  appPickerCard: {
+    backgroundColor: colors.surface,
+    width: '88%',
+    borderRadius: 24,
+    padding: 20,
+  },
+  appPickerTitle: {
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 14,
+  },
+  appItem: {
+    width: '33.33%',
+    padding: 8,
+    alignItems: 'center',
+  },
+  appIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  appFallback: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: colors.primarySoft,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  appFallbackText: {
+    color: colors.primary,
+    fontWeight: '700',
+    fontSize: 18,
+  },
+  appName: {
+    fontSize: 12,
+    color: colors.text,
+    marginTop: 6,
+    textAlign: 'center',
+    fontWeight: '500',
+  },
+});
 
 export default ExpensePayment;

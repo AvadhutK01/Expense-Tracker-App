@@ -1,14 +1,24 @@
 import React, { useState, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, ActivityIndicator, StyleSheet, Dimensions } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  ActivityIndicator,
+  StyleSheet,
+  Dimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { BarChart, LineChart, PieChart } from 'react-native-chart-kit';
 import Markdown from 'react-native-markdown-display';
-import tw from 'tailwind-react-native-classnames';
 import apiClient from '../axios/axiosInterceptor';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../router/MainRoutes';
+import { colors, softShadow, formatINR } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Chat'>;
 
@@ -32,21 +42,27 @@ type Message = {
 };
 
 const CHART_COLORS = [
-  '#3B82F6',
-  '#10B981',
+  '#4F46E5',
+  '#059669',
   '#F59E0B',
-  '#EF4444',
+  '#DC2626',
   '#8B5CF6',
   '#EC4899',
-  '#06B6D4',
+  '#0284C7',
   '#84CC16',
+];
+
+const QUICK_PROMPTS = [
+  'Income vs Expense graph this year',
+  'Spent vs Saved chart',
+  'Top spending categories',
 ];
 
 const screenWidth = Dimensions.get('window').width;
 
 export default function ChatScreen({ navigation }: Props) {
   const [messages, setMessages] = useState<Message[]>([
-    { role: 'model', parts: [{ text: 'Hello! I am your AI financial assistant. How can I help you today?' }] }
+    { role: 'model', parts: [{ text: 'Hello! I am your AI financial assistant. Ask me about your expenses, savings, notes, or request a chart!' }] },
   ]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -60,13 +76,14 @@ export default function ChatScreen({ navigation }: Props) {
   } | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
 
-  const sendMessage = async () => {
-    if (!inputText.trim()) return;
+  const sendMessage = async (overrideText?: string) => {
+    const textToSend = (overrideText ?? inputText).trim();
+    if (!textToSend || loading) return;
 
-    const userMessage: Message = { role: 'user', parts: [{ text: inputText.trim() }] };
+    const userMessage: Message = { role: 'user', parts: [{ text: textToSend }] };
     const newHistory = [...messages, userMessage];
     setMessages(newHistory);
-    setInputText('');
+    if (!overrideText) setInputText('');
     setLoading(true);
 
     try {
@@ -76,7 +93,7 @@ export default function ChatScreen({ navigation }: Props) {
           .filter(
             (m) =>
               m.parts[0]?.text?.trim() &&
-              m.parts[0].text !== 'Hello! I am your AI financial assistant. How can I help you today?'
+              m.parts[0].text !== 'Hello! I am your AI financial assistant. Ask me about your expenses, savings, notes, or request a chart!'
           )
           .map((m) => ({ role: m.role, parts: m.parts })),
       });
@@ -90,23 +107,33 @@ export default function ChatScreen({ navigation }: Props) {
       ]);
     } catch (error) {
       console.error('Chat error:', error);
-      setMessages([...newHistory, { role: 'model', parts: [{ text: 'Sorry, I encountered an error. Please try again.' }] }]);
+      setMessages([
+        ...newHistory,
+        { role: 'model', parts: [{ text: 'Sorry, I encountered an error. Please try again.' }] },
+      ]);
     } finally {
       setLoading(false);
     }
   };
 
   const getSummary = async () => {
+    if (loading) return;
     setLoading(true);
-    setMessages([...messages, { role: 'user', parts: [{ text: 'Please summarize my financial data.' }] }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', parts: [{ text: 'Please summarize my financial data.' }] },
+    ]);
     try {
       const response = await apiClient.get('/chat/summary');
       const summaryText =
         response.data?.summary?.trim() || 'Unable to generate summary. Please try again.';
-      setMessages(prev => [...prev, { role: 'model', parts: [{ text: summaryText }] }]);
+      setMessages((prev) => [...prev, { role: 'model', parts: [{ text: summaryText }] }]);
     } catch (error) {
       console.error('Summary error:', error);
-      setMessages(prev => [...prev, { role: 'model', parts: [{ text: 'Failed to fetch summary.' }] }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'model', parts: [{ text: 'Failed to fetch summary.' }] },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -116,20 +143,18 @@ export default function ChatScreen({ navigation }: Props) {
     if (!chart?.labels?.length || !chart?.values?.length) return null;
 
     const chartWidth = Math.max(screenWidth - 88, 220);
-    const shortLabels = chart.labels.map((l) =>
-      l.length > 8 ? `${l.slice(0, 7)}…` : l
-    );
+    const shortLabels = chart.labels.map((l) => (l.length > 8 ? `${l.slice(0, 7)}…` : l));
     const safeValues = chart.values.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0));
     const activePoint = selectedPoint?.messageIndex === messageIndex ? selectedPoint : null;
 
     const chartConfig = {
-      backgroundColor: '#ffffff',
-      backgroundGradientFrom: '#ffffff',
-      backgroundGradientTo: '#f9fafb',
+      backgroundColor: colors.surface,
+      backgroundGradientFrom: colors.surface,
+      backgroundGradientTo: colors.surface,
       decimalPlaces: 0,
-      color: (opacity = 1) => `rgba(37, 99, 235, ${opacity})`,
-      labelColor: (opacity = 1) => `rgba(75, 85, 99, ${opacity})`,
-      propsForDots: { r: '5', strokeWidth: '1.5', stroke: '#2563EB' },
+      color: (opacity = 1) => `rgba(79, 70, 229, ${opacity})`,
+      labelColor: (opacity = 1) => `rgba(100, 116, 139, ${opacity})`,
+      propsForDots: { r: '4.5', strokeWidth: '1.5', stroke: '#ffffff' },
     };
 
     if (chart.chartType === 'pie') {
@@ -139,7 +164,7 @@ export default function ChatScreen({ navigation }: Props) {
           name: label.length > 10 ? `${label.slice(0, 9)}…` : label,
           amount: Math.max(0, safeValues[idx] || 0),
           color: CHART_COLORS[idx % CHART_COLORS.length],
-          legendFontColor: '#4B5563',
+          legendFontColor: colors.textSecondary,
           legendFontSize: 11,
         }))
         .filter((d) => d.amount > 0);
@@ -147,12 +172,12 @@ export default function ChatScreen({ navigation }: Props) {
       if (pieData.length === 0) return null;
 
       return (
-        <View style={[tw`mt-2 bg-white rounded-xl p-2 border border-gray-200`, { width: '100%', overflow: 'hidden' }]}>
-          <Text style={tw`text-sm font-bold text-gray-800 mb-1 px-1`}>{chart.title}</Text>
+        <View style={styles.chartCard}>
+          <Text style={styles.chartTitle}>{chart.title}</Text>
           {activePoint ? (
-            <View style={tw`bg-blue-50 border border-blue-200 rounded-lg px-2 py-1 mx-1 mb-1`}>
-              <Text style={tw`text-xs font-semibold text-blue-700`}>
-                {activePoint.label}: ₹{activePoint.value.toLocaleString('en-IN')}
+            <View style={styles.selectedPill}>
+              <Text style={styles.selectedPillText}>
+                {activePoint.label}: {formatINR(activePoint.value)}
               </Text>
             </View>
           ) : null}
@@ -166,7 +191,7 @@ export default function ChatScreen({ navigation }: Props) {
             paddingLeft="10"
             absolute
           />
-          <View style={tw`flex-row flex-wrap px-1 mt-1`}>
+          <View style={styles.chipWrap}>
             {pieData.map((d, idx) => (
               <TouchableOpacity
                 key={idx}
@@ -177,14 +202,9 @@ export default function ChatScreen({ navigation }: Props) {
                     value: d.amount,
                   })
                 }
-                style={[
-                  tw`px-2 py-1 rounded-full mr-1.5 mb-1.5 border`,
-                  activePoint?.label === d.fullName
-                    ? tw`bg-blue-100 border-blue-400`
-                    : tw`bg-gray-50 border-gray-200`,
-                ]}
+                style={[styles.chip, activePoint?.label === d.fullName && styles.chipActive]}
               >
-                <Text style={tw`text-xs text-gray-700`}>{d.fullName}</Text>
+                <Text style={styles.chipText}>{d.fullName}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -193,7 +213,7 @@ export default function ChatScreen({ navigation }: Props) {
     }
 
     const scrollableWidth = Math.max(chartWidth, shortLabels.length * 56);
-    const seriesColors = ['#10B981', '#EF4444', '#3B82F6', '#F59E0B'];
+    const seriesColors = [colors.emerald, colors.rose, colors.primary, colors.amber];
     const isLine = chart.chartType === 'line' || Boolean(chart.datasets && chart.datasets.length > 1);
 
     const lineDatasets =
@@ -202,14 +222,14 @@ export default function ChatScreen({ navigation }: Props) {
             const lower = ds.label.toLowerCase();
             const color =
               lower.includes('expense') || lower.includes('spent') || lower.includes('loan')
-                ? '#EF4444'
+                ? colors.rose
                 : lower.includes('income') || lower.includes('sav')
-                  ? '#10B981'
+                  ? colors.emerald
                   : seriesColors[idx % seriesColors.length];
             return {
               data: ds.values.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)),
               color: () => color,
-              strokeWidth: 2,
+              strokeWidth: 2.5,
               label: ds.label,
               legendColor: color,
             };
@@ -217,38 +237,35 @@ export default function ChatScreen({ navigation }: Props) {
         : [
             {
               data: safeValues,
-              color: () => '#2563EB',
-              strokeWidth: 2,
+              color: () => colors.primary,
+              strokeWidth: 2.5,
               label: '',
-              legendColor: '#2563EB',
+              legendColor: colors.primary,
             },
           ];
 
     return (
-      <View style={[tw`mt-2 bg-white rounded-xl p-2 border border-gray-200`, { width: '100%', overflow: 'hidden' }]}>
-        <Text style={tw`text-sm font-bold text-gray-800 mb-1 px-1`}>{chart.title}</Text>
-        {activePoint ? (
-          <View style={tw`bg-blue-50 border border-blue-200 rounded-lg px-2 py-1 mx-1 mb-2`}>
-            <Text style={tw`text-xs font-semibold text-blue-700`}>
-              {activePoint.seriesLabel ? `${activePoint.seriesLabel} • ` : ''}
-              {activePoint.label}: ₹{activePoint.value.toLocaleString('en-IN')}
-            </Text>
-          </View>
-        ) : (
-          <Text style={tw`text-xs text-gray-400 px-1 mb-1`}>
-            {isLine ? 'Tap any dot to inspect value' : 'Tap any label below to inspect value'}
-          </Text>
-        )}
+      <View style={styles.chartCard}>
+        <Text style={styles.chartTitle}>{chart.title}</Text>
         {chart.datasets && chart.datasets.length > 1 ? (
-          <View style={tw`flex-row flex-wrap px-1 mb-2`}>
+          <View style={styles.legendRow}>
             {lineDatasets.map((ds, idx) => (
-              <View key={idx} style={tw`flex-row items-center mr-3 mb-1`}>
-                <View style={[tw`w-2.5 h-2.5 rounded-full mr-1`, { backgroundColor: ds.legendColor }]} />
-                <Text style={tw`text-xs text-gray-600`}>{ds.label}</Text>
+              <View key={idx} style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: ds.legendColor }]} />
+                <Text style={styles.legendLabel}>{ds.label}</Text>
               </View>
             ))}
           </View>
         ) : null}
+
+        {!isLine && activePoint ? (
+          <View style={styles.selectedPill}>
+            <Text style={styles.selectedPillText}>
+              {activePoint.label}: {formatINR(activePoint.value)}
+            </Text>
+          </View>
+        ) : null}
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -268,6 +285,7 @@ export default function ChatScreen({ navigation }: Props) {
                   }}
                   width={scrollableWidth}
                   height={200}
+                  withShadow={false}
                   chartConfig={chartConfig}
                   bezier={shortLabels.length > 1}
                   onDataPointClick={({ index, value, x, y }) => {
@@ -286,20 +304,17 @@ export default function ChatScreen({ navigation }: Props) {
                 {activePoint && activePoint.x !== undefined && activePoint.y !== undefined ? (
                   <View
                     pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: Math.min(Math.max(activePoint.x - 52, 4), scrollableWidth - 124),
-                      top: Math.max(activePoint.y - 42, 4),
-                      backgroundColor: '#1F2937',
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      borderRadius: 8,
-                      minWidth: 90,
-                    }}
+                    style={[
+                      styles.tooltip,
+                      {
+                        left: Math.min(Math.max(activePoint.x - 45, 4), scrollableWidth - 115),
+                        top: Math.max(activePoint.y - 36, 4),
+                      },
+                    ]}
                   >
-                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>
-                      {activePoint.seriesLabel ? `${activePoint.seriesLabel}: ` : `${activePoint.label}: `}
-                      ₹{activePoint.value.toLocaleString('en-IN')}
+                    <Text style={styles.tooltipText}>
+                      {activePoint.seriesLabel ? `${activePoint.seriesLabel}: ` : ''}
+                      {formatINR(activePoint.value)}
                     </Text>
                   </View>
                 ) : null}
@@ -322,8 +337,9 @@ export default function ChatScreen({ navigation }: Props) {
             )}
           </View>
         </ScrollView>
+
         {!isLine ? (
-          <View style={tw`flex-row flex-wrap px-1 mt-1`}>
+          <View style={styles.chipWrap}>
             {chart.labels.map((label, idx) => (
               <TouchableOpacity
                 key={idx}
@@ -334,14 +350,9 @@ export default function ChatScreen({ navigation }: Props) {
                     value: safeValues[idx] ?? 0,
                   })
                 }
-                style={[
-                  tw`px-2 py-1 rounded-full mr-1.5 mb-1.5 border`,
-                  activePoint?.label === label
-                    ? tw`bg-blue-100 border-blue-400`
-                    : tw`bg-gray-50 border-gray-200`,
-                ]}
+                style={[styles.chip, activePoint?.label === label && styles.chipActive]}
               >
-                <Text style={tw`text-xs text-gray-700`}>{label}</Text>
+                <Text style={styles.chipText}>{label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -351,75 +362,97 @@ export default function ChatScreen({ navigation }: Props) {
   };
 
   return (
-    <SafeAreaView style={tw`flex-1 bg-white`}>
-      <KeyboardAvoidingView
-        style={tw`flex-1`}
-        behavior="padding"
-      >
-        <View style={tw`flex-row items-center p-4 border-b border-gray-200`}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={tw`mr-3`}>
-            <MaterialIcons name="arrow-back" size={24} color="black" />
+    <SafeAreaView style={styles.safeArea}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        {/* Top Bar */}
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={20} color={colors.text} />
           </TouchableOpacity>
-          <Text style={tw`text-lg font-bold flex-1`}>AI Assistant</Text>
-          <TouchableOpacity onPress={getSummary} style={tw`bg-blue-100 px-3 py-1 rounded-full`}>
-            <Text style={tw`text-blue-600 font-semibold text-sm`}>Summarize</Text>
+          <View style={styles.headerTitleWrap}>
+            <Text style={styles.headerTitle}>AI Assistant</Text>
+            <Text style={styles.headerSub}>Financial Copilot</Text>
+          </View>
+          <TouchableOpacity onPress={getSummary} style={styles.summaryBtn}>
+            <MaterialIcons name="auto-awesome" size={14} color={colors.primary} />
+            <Text style={styles.summaryBtnText}>Summarize</Text>
           </TouchableOpacity>
         </View>
 
+        {/* Messages */}
         <ScrollView
           ref={scrollViewRef}
           onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
           onScrollBeginDrag={() => selectedPoint && setSelectedPoint(null)}
           onTouchStart={() => selectedPoint && setSelectedPoint(null)}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={tw`p-4`}
-          style={tw`flex-1`}
+          contentContainerStyle={styles.messagesContent}
+          style={{ flex: 1 }}
         >
-          {messages.map((msg, index) => (
-            <View
-              key={index}
-              style={[
-                tw`p-3 rounded-2xl mb-3`,
-                msg.chart ? { width: '100%' } : { maxWidth: '85%' },
-                msg.role === 'user'
-                  ? tw`bg-blue-500 self-end`
-                  : [tw`bg-gray-100 border border-gray-200`, !msg.chart && tw`self-start`],
-              ]}
-            >
-              {msg.role === 'user' ? (
-                <Text style={tw`text-white text-base`}>
-                  {msg.parts[0].text}
-                </Text>
-              ) : (
-                <>
-                  <Markdown style={markdownStyles}>
-                    {msg.parts[0].text}
-                  </Markdown>
-                  {msg.chart ? renderChart(msg.chart, index) : null}
-                </>
-              )}
+          {messages.map((msg, index) => {
+            const isUser = msg.role === 'user';
+            return (
+              <View
+                key={index}
+                style={[
+                  styles.bubble,
+                  msg.chart ? { width: '100%' } : { maxWidth: '85%' },
+                  isUser ? styles.userBubble : [styles.modelBubble, softShadow],
+                ]}
+              >
+                {isUser ? (
+                  <Text style={styles.userText}>{msg.parts[0].text}</Text>
+                ) : (
+                  <>
+                    <Markdown style={markdownStyles}>{msg.parts[0].text}</Markdown>
+                    {msg.chart ? renderChart(msg.chart, index) : null}
+                  </>
+                )}
+              </View>
+            );
+          })}
+
+          {messages.length === 1 && !loading && (
+            <View style={styles.quickPromptsWrap}>
+              {QUICK_PROMPTS.map((prompt, idx) => (
+                <TouchableOpacity
+                  key={idx}
+                  onPress={() => sendMessage(prompt)}
+                  style={styles.quickPromptChip}
+                >
+                  <Text style={styles.quickPromptText}>{prompt}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
-          ))}
+          )}
+
           {loading && (
-            <View style={tw`self-start bg-gray-200 p-3 rounded-2xl mb-3`}>
-              <ActivityIndicator size="small" color="#000" />
+            <View style={[styles.bubble, styles.modelBubble, styles.loadingBubble]}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={styles.thinkingText}>Thinking...</Text>
             </View>
           )}
         </ScrollView>
 
-        <View style={tw`flex-row p-3 border-t border-gray-200 items-center`}>
+        {/* Input Dock */}
+        <View style={styles.inputDock}>
           <TextInput
-            style={tw`flex-1 bg-gray-100 p-3 rounded-full mr-3 text-base`}
-            placeholder="Type a message..."
+            style={styles.input}
+            placeholder="Ask about expenses, savings, or charts..."
+            placeholderTextColor={colors.textMuted}
             value={inputText}
             onChangeText={setInputText}
-            onSubmitEditing={sendMessage}
+            onSubmitEditing={() => sendMessage()}
           />
           <TouchableOpacity
-            onPress={sendMessage}
-            style={tw`bg-blue-500 p-3 rounded-full`}
+            onPress={() => sendMessage()}
+            disabled={!inputText.trim() || loading}
+            style={[
+              styles.sendBtn,
+              (!inputText.trim() || loading) && { opacity: 0.5 },
+            ]}
           >
-            <MaterialIcons name="send" size={24} color="white" />
+            <Ionicons name="send" size={18} color={colors.white} />
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -427,43 +460,268 @@ export default function ChatScreen({ navigation }: Props) {
   );
 }
 
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceAlt,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  headerTitleWrap: {
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  headerSub: {
+    fontSize: 11,
+    color: colors.textMuted,
+    fontWeight: '500',
+  },
+  summaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  summaryBtnText: {
+    color: colors.primary,
+    fontWeight: '700',
+    fontSize: 12,
+    marginLeft: 5,
+  },
+  messagesContent: {
+    padding: 16,
+    paddingBottom: 24,
+  },
+  bubble: {
+    padding: 14,
+    borderRadius: 20,
+    marginBottom: 12,
+  },
+  userBubble: {
+    backgroundColor: colors.primary,
+    alignSelf: 'flex-end',
+    borderBottomRightRadius: 6,
+  },
+  modelBubble: {
+    backgroundColor: colors.surface,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderBottomLeftRadius: 6,
+  },
+  userText: {
+    color: colors.white,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  loadingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  thinkingText: {
+    marginLeft: 8,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  quickPromptsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 4,
+  },
+  quickPromptChip: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  quickPromptText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  chartCard: {
+    marginTop: 10,
+    backgroundColor: colors.bg,
+    borderRadius: 16,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    width: '100%',
+    overflow: 'hidden',
+  },
+  chartTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  selectedPill: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginBottom: 6,
+    alignSelf: 'flex-start',
+  },
+  selectedPillText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  legendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  legendDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    marginRight: 5,
+  },
+  legendLabel: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  tooltip: {
+    position: 'absolute',
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  tooltipText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 6,
+  },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginRight: 6,
+    marginBottom: 6,
+  },
+  chipActive: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+  },
+  chipText: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  inputDock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  input: {
+    flex: 1,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    fontSize: 15,
+    color: colors.text,
+    marginRight: 10,
+  },
+  sendBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});
+
 const markdownStyles = StyleSheet.create({
   body: {
-    color: '#1F2937',
+    color: colors.text,
     fontSize: 15,
     lineHeight: 22,
   },
   strong: {
-    fontWeight: 'bold',
-    color: '#111827',
+    fontWeight: '700',
+    color: colors.text,
   },
   em: {
     fontStyle: 'italic',
   },
   heading1: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginTop: 10,
-    marginBottom: 5,
-    color: '#111827',
-  },
-  heading2: {
-    fontSize: 18,
-    fontWeight: 'bold',
+    fontSize: 19,
+    fontWeight: '700',
     marginTop: 8,
     marginBottom: 4,
-    color: '#111827',
+    color: colors.text,
+  },
+  heading2: {
+    fontSize: 17,
+    fontWeight: '700',
+    marginTop: 6,
+    marginBottom: 4,
+    color: colors.text,
   },
   bullet_list: {
-    marginTop: 5,
-    marginBottom: 5,
-  },
-  ordered_list: {
-    marginTop: 5,
-    marginBottom: 5,
-  },
-  paragraph: {
     marginTop: 4,
     marginBottom: 4,
+  },
+  ordered_list: {
+    marginTop: 4,
+    marginBottom: 4,
+  },
+  paragraph: {
+    marginTop: 3,
+    marginBottom: 3,
   },
 });
