@@ -27,6 +27,8 @@ type Category = {
   _id: string
   name: string
   amount: number
+  isUsedForExpense?: boolean
+  isAddToSavings?: boolean
   trend?: {
     direction: 'up' | 'down'
     changeType: 'add' | 'subtract'
@@ -172,8 +174,16 @@ export default function HomeScreen({ navigation }: Props) {
       await fetchData()
     }
     initFetch()
-    setRefreshDashboard(fetchData)
   }, [])
+
+  useEffect(() => {
+    setRefreshDashboard(() => {
+      fetchData()
+      if (activeTab === 'graphs') {
+        fetchGraphData(1, false)
+      }
+    })
+  }, [activeTab, fetchGraphData])
 
   useEffect(() => {
     if (activeTab === 'graphs') {
@@ -192,9 +202,9 @@ export default function HomeScreen({ navigation }: Props) {
   }, [activeTab, fetchGraphData])
 
   const totalBudget = useMemo(() => {
-    const savings = topCategories.find(c => c.name.toLowerCase() === 'savings')?.amount || 0
-    const restSum = otherCategories.reduce((sum, c) => sum + (c.amount || 0), 0)
-    return savings + restSum
+    return [...topCategories, ...otherCategories]
+      .filter(c => c.isUsedForExpense === true)
+      .reduce((sum, c) => sum + (c.amount || 0), 0)
   }, [topCategories, otherCategories])
 
   const renderTrendBadge = (item: Category, isHero = false) => {
@@ -266,23 +276,17 @@ export default function HomeScreen({ navigation }: Props) {
     )
   }
 
-  const renderCategoryTile = (item: Category, index: number) => {
-    const accent = generateColor(index, otherCategories.length)
+  const renderCategoryTile = (item: Category) => {
     return (
       <View key={item._id} style={styles.tileWrapper}>
         <View style={[styles.categoryTile, softShadow]}>
           <View style={styles.tileTopRow}>
-            <View style={[styles.tileAvatar, { backgroundColor: `${accent}18` }]}>
-              <Text style={[styles.tileAvatarText, { color: accent }]}>
-                {item.name.charAt(0).toUpperCase()}
-              </Text>
-            </View>
+            <Text style={styles.tileName} numberOfLines={1}>
+              {item.name}
+            </Text>
             {renderTrendBadge(item)}
           </View>
 
-          <Text style={styles.tileName} numberOfLines={1}>
-            {item.name}
-          </Text>
           <Text style={styles.tileAmount}>{formatINR(item.amount)}</Text>
         </View>
       </View>
@@ -657,12 +661,11 @@ export default function HomeScreen({ navigation }: Props) {
         {otherCategories.length > 0 && (
           <View style={styles.categoriesHeader}>
             <Text style={styles.sectionTitle}>Expense Categories</Text>
-            <Text style={styles.categoryCount}>{otherCategories.length} active</Text>
           </View>
         )}
 
         <View style={styles.grid}>
-          {otherCategories.map((item, idx) => renderCategoryTile(item, idx))}
+          {otherCategories.map((item) => renderCategoryTile(item))}
         </View>
       </ScrollView>
     )
@@ -678,8 +681,7 @@ export default function HomeScreen({ navigation }: Props) {
         activeOpacity={0.85}
         style={[styles.aiFab, cardShadow]}
       >
-        <MaterialIcons name="auto-awesome" size={20} color={colors.white} />
-        <Text style={styles.aiFabText}>AI Assistant</Text>
+        <MaterialIcons name="auto-awesome" size={24} color={colors.white} />
       </TouchableOpacity>
     </View>
   )
@@ -838,24 +840,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  tileAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  tileAvatarText: {
-    fontSize: 15,
-    fontWeight: '800',
+    marginBottom: 8,
   },
   tileName: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '600',
     color: colors.textSecondary,
-    marginBottom: 4,
+    marginRight: 6,
   },
   tileAmount: {
     fontSize: 18,
@@ -1030,17 +1022,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 24,
     right: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
+    width: 56,
+    height: 56,
     borderRadius: 28,
-  },
-  aiFabText: {
-    color: colors.white,
-    fontWeight: '700',
-    fontSize: 14,
-    marginLeft: 8,
+    backgroundColor: colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 })

@@ -16,6 +16,7 @@ import apiClient from '../axios/axiosInterceptor';
 import { endpoints } from '../axios/endpoint';
 import Toast from 'react-native-toast-message';
 import CheckBox from '@react-native-community/checkbox';
+import { useDashboard } from '../context/DashboardContext';
 import { colors } from '../theme/theme';
 
 interface CategoryInput {
@@ -39,6 +40,7 @@ const CategorySetup: React.FC<Props> = ({ setActiveSection, mode, updateMode, on
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
+  const { refreshDashboard } = useDashboard();
 
   useEffect(() => {
     if (mode === 'init') {
@@ -199,6 +201,7 @@ const CategorySetup: React.FC<Props> = ({ setActiveSection, mode, updateMode, on
           : await apiClient.post(apiMap[mode], requestBody);
 
       showToast('success', response.data.message || 'Action completed successfully!');
+      refreshDashboard();
       if (onSuccess) setTimeout(onSuccess, 1800);
     } catch (err: any) {
       console.error(err);
@@ -228,6 +231,7 @@ const CategorySetup: React.FC<Props> = ({ setActiveSection, mode, updateMode, on
                 setSubmitting(true);
                 const res = await apiClient.post(endpoints.deleteCategories, { names: selected });
                 showToast('success', res.data.message || 'Categories deleted successfully.');
+                refreshDashboard();
                 setCategories((prev) => prev.filter((c) => !selected.includes(c.name)));
                 setSelected([]);
                 if (onSuccess) setTimeout(onSuccess, 1800);
@@ -295,7 +299,7 @@ const CategorySetup: React.FC<Props> = ({ setActiveSection, mode, updateMode, on
         <Text style={styles.backText}>Back to Actions</Text>
       </TouchableOpacity>
 
-      <ScrollView style={{ maxHeight: 330 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {categories.map((item, idx) => {
           const isProtected =
             item.name.toLowerCase() === 'loan' || item.name.toLowerCase() === 'savings';

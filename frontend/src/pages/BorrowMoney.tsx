@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
 import apiClient from '../axios/axiosInterceptor';
 import { endpoints } from '../axios/endpoint';
+import { useDashboard } from '../context/DashboardContext';
 import { colors, formatINR } from '../theme/theme';
 
 interface BorrowMoneyProps {
@@ -26,6 +27,7 @@ const BorrowMoney: React.FC<BorrowMoneyProps> = ({ onBack, onSuccess }) => {
   const [amount, setAmount] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const { refreshDashboard } = useDashboard();
 
   useEffect(() => {
     fetchCategories();
@@ -60,6 +62,7 @@ const BorrowMoney: React.FC<BorrowMoneyProps> = ({ onBack, onSuccess }) => {
       });
 
       Toast.show({ type: 'success', text1: 'Loan amount transferred successfully' });
+      refreshDashboard();
       if (onSuccess) setTimeout(onSuccess, 1500);
     } catch (err: any) {
       Toast.show({

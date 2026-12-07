@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   ScrollView,
   Keyboard,
-  KeyboardEvent,
-  Animated,
   Alert,
   StyleSheet,
+  Dimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, KeyboardProvider } from 'react-native-keyboard-controller';
 import Modal from 'react-native-modal';
 import { Ionicons } from '@expo/vector-icons';
 import OptionSection, { NestedItem } from './OptionSection';
@@ -29,6 +30,7 @@ import { colors } from '../theme/theme';
 interface Props {
   visible: boolean;
   onClose: () => void;
+  initialMode?: 'expense' | null;
 }
 
 type Mode =
@@ -45,46 +47,38 @@ type Mode =
   | null;
 type UpdateMode = 'permanent' | 'temporary';
 
-const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
+const OptionsModal: React.FC<Props> = ({ visible, onClose, initialMode = null }) => {
   const [mode, setMode] = useState<Mode>(null);
   const [updateMode, setUpdateMode] = useState<UpdateMode | undefined>();
   const [expenseType, setExpenseType] = useState<'online' | 'offline' | null>(null);
+  const [openedFromQuickAction, setOpenedFromQuickAction] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
 
   const { refreshDashboard } = useDashboard();
-  const keyboardHeight = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener('keyboardDidShow', (e: KeyboardEvent) => {
-      Animated.timing(keyboardHeight, {
-        toValue: e.endCoordinates.height > 0 ? e.endCoordinates.height : 270,
-        duration: 220,
-        useNativeDriver: false,
-      }).start();
-    });
-    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
-      Animated.timing(keyboardHeight, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: false,
-      }).start();
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
+  const insets = useSafeAreaInsets();
+  const windowHeight = Dimensions.get('window').height;
 
   useEffect(() => {
     if (!visible) {
       Keyboard.dismiss();
-      keyboardHeight.setValue(0);
+      setMode(null);
+      setUpdateMode(undefined);
+      setExpenseType(null);
+      setOpenedFromQuickAction(false);
+      setExpandedSection(null);
+    } else if (initialMode === 'expense') {
+      setMode('expense');
+      setExpenseType('online');
+      setOpenedFromQuickAction(true);
+      setExpandedSection(null);
+    } else {
+      setMode(null);
+      setUpdateMode(undefined);
+      setExpenseType(null);
+      setOpenedFromQuickAction(false);
+      setExpandedSection(null);
     }
-    setMode(null);
-    setUpdateMode(undefined);
-    setExpenseType(null);
-    setExpandedSection(null);
-  }, [visible]);
+  }, [visible, initialMode]);
 
   const handleSuccess = () => {
     Keyboard.dismiss();
@@ -187,14 +181,17 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
       return (
         <ExpensePayment
           type={expenseType}
+          hideBackButton={mode === 'expense' && openedFromQuickAction}
           onBack={() => {
             Keyboard.dismiss();
+            setOpenedFromQuickAction(false);
             setMode(null);
           }}
           onSuccess={() => {
             Keyboard.dismiss();
             setMode(null);
             setExpenseType(null);
+            setOpenedFromQuickAction(false);
             handleSuccess();
           }}
           isLoanPayment={mode === 'loan'}
@@ -236,10 +233,9 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
           icon="card-outline"
           iconColor={colors.primary}
           iconBg={colors.primarySoft}
-          childrenItems={['Online', 'Offline']}
-          onChildSelect={(label) => {
+          onSelect={() => {
             setMode('expense');
-            setExpenseType(label.toLowerCase() as 'online' | 'offline');
+            setExpenseType('online');
           }}
           expanded={expandedSection === 'Pay Expenses'}
           onExpand={handleExpand}
@@ -250,10 +246,9 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
           icon="cash-outline"
           iconColor={colors.emerald}
           iconBg={colors.emeraldSoft}
-          childrenItems={['Online', 'Offline']}
-          onChildSelect={(label) => {
+          onSelect={() => {
             setMode('loan');
-            setExpenseType(label.toLowerCase() as 'online' | 'offline');
+            setExpenseType('online');
           }}
           expanded={expandedSection === 'Pay Loan'}
           onExpand={handleExpand}
@@ -358,15 +353,17 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
         : 'Update Temporary Categories';
     }
     if (mode === 'frequent') return 'Redirection Apps';
-    if ((mode === 'expense' || mode === 'loan') && expenseType) {
-      return `${mode === 'expense' ? 'Pay Expense' : 'Pay Loan'} (${expenseType === 'online' ? 'Online' : 'Offline'})`;
-    }
+    if (mode === 'expense') return 'Pay Expense';
+    if (mode === 'loan') return 'Pay Loan';
     if (mode === 'init') return 'Reset Data';
     if (mode === 'delete') return 'Delete Categories';
     if (mode === 'notes') return 'Notes';
     if (mode === 'history') return 'Transaction History';
     return 'Add New Categories';
   };
+
+  const maxSheetHeight = Math.max(240, Math.min(windowHeight * 0.72, windowHeight - insets.top - 48));
+  const usesInnerFlatList = mode === 'history' || mode === 'frequent';
 
   return (
     <Modal
@@ -379,21 +376,40 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose }) => {
       style={{ margin: 0, justifyContent: 'flex-end' }}
       useNativeDriver
     >
-      <Animated.View
-        style={[
-          styles.sheet,
-          { paddingBottom: Animated.add(keyboardHeight, 28) },
-        ]}
-      >
-        <View style={styles.dragHandle} />
-        <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>{getTitle()}</Text>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Ionicons name="close" size={20} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
-        {renderContent()}
-      </Animated.View>
+      <KeyboardProvider>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={{ flex: 1, justifyContent: 'flex-end', paddingTop: insets.top + 16 }}
+        >
+          <View
+            style={[
+              styles.sheet,
+              {
+                maxHeight: maxSheetHeight,
+                paddingBottom: Math.max(insets.bottom, 24),
+              },
+            ]}
+          >
+            <View style={styles.dragHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>{getTitle()}</Text>
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            {usesInnerFlatList ? (
+              renderContent()
+            ) : (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                {renderContent()}
+              </ScrollView>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </KeyboardProvider>
       <Toast visibilityTime={1500} topOffset={50} />
     </Modal>
   );

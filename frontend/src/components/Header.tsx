@@ -7,7 +7,18 @@ import { colors, softShadow } from '../theme/theme';
 
 export default function Header() {
   const [modalVisible, setModalVisible] = useState(false);
+  const [initialMode, setInitialMode] = useState<'expense' | null>(null);
   const insets = useSafeAreaInsets();
+
+  const openQuickPay = () => {
+    setInitialMode('expense');
+    setModalVisible(true);
+  };
+
+  const openMenu = () => {
+    setInitialMode(null);
+    setModalVisible(true);
+  };
 
   return (
     <View style={[styles.wrapper, { paddingTop: insets.top + 8 }]}>
@@ -22,16 +33,34 @@ export default function Header() {
           </View>
         </View>
 
-        <TouchableOpacity
-          onPress={() => setModalVisible(true)}
-          activeOpacity={0.75}
-          style={[styles.menuBtn, softShadow]}
-        >
-          <Ionicons name="grid-outline" size={20} color={colors.primary} />
-        </TouchableOpacity>
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            onPress={openQuickPay}
+            activeOpacity={0.75}
+            style={[styles.payQuickBtn, softShadow]}
+          >
+            <Ionicons name="card-outline" size={17} color={colors.primary} />
+            <Text style={styles.payQuickText}>Pay</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={openMenu}
+            activeOpacity={0.75}
+            style={[styles.menuBtn, softShadow]}
+          >
+            <Ionicons name="grid-outline" size={20} color={colors.primary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <OptionsModal visible={modalVisible} onClose={() => setModalVisible(false)} />
+      <OptionsModal
+        visible={modalVisible}
+        initialMode={initialMode}
+        onClose={() => {
+          setModalVisible(false);
+          setInitialMode(null);
+        }}
+      />
     </View>
   );
 }
@@ -71,6 +100,27 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontWeight: '500',
     marginTop: 1,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  payQuickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 42,
+    paddingHorizontal: 13,
+    borderRadius: 14,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    marginRight: 8,
+  },
+  payQuickText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+    marginLeft: 5,
   },
   menuBtn: {
     width: 42,

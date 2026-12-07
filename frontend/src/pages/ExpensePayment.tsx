@@ -24,10 +24,11 @@ import { colors, formatINR } from '../theme/theme';
 const PAYTM_PACKAGE = 'net.one97.paytm';
 
 type ExpensePaymentProps = {
-  type: string;
+  type: 'online' | 'offline';
   onBack: () => void;
   onSuccess?: () => void;
   isLoanPayment?: boolean;
+  hideBackButton?: boolean;
 };
 
 interface InstalledApp {
@@ -41,7 +42,9 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
   onBack,
   onSuccess,
   isLoanPayment = false,
+  hideBackButton = false,
 }) => {
+  const [paymentType, setPaymentType] = useState<'online' | 'offline'>(type);
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [amount, setAmount] = useState('');
@@ -49,7 +52,7 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const { showUPIScanner } = useDashboard();
+  const { showUPIScanner, refreshDashboard } = useDashboard();
   const [frequentApps, setFrequentApps] = useState<InstalledApp[]>([]);
   const [showAppModal, setShowAppModal] = useState(false);
 
@@ -118,7 +121,7 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
 
     setSubmitting(true);
     try {
-      if (type === 'online') {
+      if (paymentType === 'online') {
         const apps = await loadFrequentApps();
         if (apps.length === 0) {
           Toast.show({ type: 'info', text1: 'Please add an app in Redirection Apps first' });
@@ -144,8 +147,9 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
       }
 
       Toast.show({ type: 'success', text1: 'Payment processed successfully' });
+      refreshDashboard();
 
-      if (type === 'online') {
+      if (paymentType === 'online') {
         if (process.env.EXPO_PUBLIC_IS_UPI_ENABLED === 'true') {
           showUPIScanner(amount, launchPaytmFallback);
           return;
@@ -172,16 +176,37 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
 
   return (
     <View>
-      <TouchableOpacity
-        onPress={() => {
-          Keyboard.dismiss();
-          onBack();
-        }}
-        style={styles.backRow}
-      >
-        <Ionicons name="arrow-back" size={16} color={colors.primary} />
-        <Text style={styles.backText}>Back to Actions</Text>
-      </TouchableOpacity>
+      {!hideBackButton && (
+        <TouchableOpacity
+          onPress={() => {
+            Keyboard.dismiss();
+            onBack();
+          }}
+          style={styles.backRow}
+        >
+          <Ionicons name="arrow-back" size={16} color={colors.primary} />
+          <Text style={styles.backText}>Back to Actions</Text>
+        </TouchableOpacity>
+      )}
+
+      <View style={styles.typeSwitchWrap}>
+        <TouchableOpacity
+          onPress={() => setPaymentType('online')}
+          style={[styles.typeSwitchBtn, paymentType === 'online' && styles.typeSwitchBtnActive]}
+        >
+          <Text style={[styles.typeSwitchText, paymentType === 'online' && styles.typeSwitchTextActive]}>
+            Online
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setPaymentType('offline')}
+          style={[styles.typeSwitchBtn, paymentType === 'offline' && styles.typeSwitchBtnActive]}
+        >
+          <Text style={[styles.typeSwitchText, paymentType === 'offline' && styles.typeSwitchTextActive]}>
+            Offline
+          </Text>
+        </TouchableOpacity>
+      </View>
 
       <Text style={styles.label}>Category</Text>
       <View style={styles.pickerWrap}>
@@ -281,6 +306,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     marginLeft: 6,
+  },
+  typeSwitchWrap: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 14,
+  },
+  typeSwitchBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  typeSwitchBtnActive: {
+    backgroundColor: colors.surface,
+  },
+  typeSwitchText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  typeSwitchTextActive: {
+    color: colors.primary,
   },
   label: {
     fontSize: 13,
