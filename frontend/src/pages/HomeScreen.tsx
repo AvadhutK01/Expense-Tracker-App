@@ -15,7 +15,7 @@ import { RootStackParamList } from '../router/MainRoutes'
 import apiClient from '../axios/axiosInterceptor'
 import { endpoints } from '../axios/endpoint'
 import Toast from 'react-native-toast-message'
-import { useDashboard } from '../context/DashboardContext'
+import { useDashboard, consumeInitialCategoriesPromise } from '../context/DashboardContext'
 import { LineChart, PieChart } from 'react-native-chart-kit'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { Ionicons } from '@expo/vector-icons'
@@ -77,9 +77,10 @@ export default function HomeScreen({ navigation }: Props) {
   const pendingScrollAdjustRef = useRef<'end' | number | null>(null)
   const { setRefreshDashboard } = useDashboard()
 
-  const fetchData = async () => {
+  const fetchData = async (usePreloaded = false) => {
     try {
-      const res = await apiClient.get(endpoints.categoryEndpoint)
+      const preloadedPromise = usePreloaded ? consumeInitialCategoriesPromise() : null
+      const res = (preloadedPromise ? await preloadedPromise : null) ?? (await apiClient.get(endpoints.categoryEndpoint))
       const all = res.data.categories || []
       const top = all.filter(
         (item: Category) =>
@@ -171,7 +172,7 @@ export default function HomeScreen({ navigation }: Props) {
   useEffect(() => {
     const initFetch = async () => {
       setLoading(true)
-      await fetchData()
+      await fetchData(true)
     }
     initFetch()
   }, [])

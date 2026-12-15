@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import OptionsModal from './OptionsModal';
@@ -10,10 +10,25 @@ export default function Header() {
   const [initialMode, setInitialMode] = useState<'expense' | null>(null);
   const insets = useSafeAreaInsets();
 
-  const openQuickPay = () => {
+  const openQuickPay = useCallback(() => {
     setInitialMode('expense');
     setModalVisible(true);
-  };
+  }, []);
+
+  const handleShortcutUrl = useCallback(
+    (url: string | null) => {
+      if (url && url.startsWith('expensetracker://quick-pay')) {
+        openQuickPay();
+      }
+    },
+    [openQuickPay]
+  );
+
+  useEffect(() => {
+    Linking.getInitialURL().then(handleShortcutUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', (event) => handleShortcutUrl(event.url));
+    return () => sub.remove();
+  }, [handleShortcutUrl]);
 
   const openMenu = () => {
     setInitialMode(null);

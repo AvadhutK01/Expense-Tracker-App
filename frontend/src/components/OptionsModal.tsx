@@ -223,11 +223,7 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose, initialMode = null })
     }
 
     return (
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        style={{ maxHeight: 480 }}
-      >
+      <View>
         <OptionSection
           label="Pay Expenses"
           icon="card-outline"
@@ -340,7 +336,7 @@ const OptionsModal: React.FC<Props> = ({ visible, onClose, initialMode = null })
           expanded={expandedSection === 'Reset Data'}
           onExpand={handleExpand}
         />
-      </ScrollView>
+      </View>
     );
   };
 

@@ -9,8 +9,12 @@ import {
   StyleSheet,
   Dimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  useSoftInputHeightChanged,
+  useSoftInputHidden,
+  useSoftInputShown,
+} from 'react-native-avoid-softinput';
 import { BarChart, LineChart, PieChart } from 'react-native-chart-kit';
 import Markdown from 'react-native-markdown-display';
 import apiClient from '../axios/axiosInterceptor';
@@ -74,7 +78,33 @@ export default function ChatScreen({ navigation }: Props) {
     x?: number;
     y?: number;
   } | null>(null);
+  const [keyboardPadding, setKeyboardPadding] = useState(0);
   const scrollViewRef = useRef<ScrollView>(null);
+  const insets = useSafeAreaInsets();
+
+  const updatePadding = (softInputHeight: number) => {
+    const adjusted = Math.max(0, softInputHeight - insets.bottom);
+    setKeyboardPadding(adjusted);
+    if (adjusted > 0) {
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 80);
+    }
+  };
+
+  useSoftInputShown(({ softInputHeight }) => {
+    updatePadding(softInputHeight);
+  });
+
+  useSoftInputHeightChanged(({ softInputHeight }) => {
+    if (softInputHeight > 0) {
+      updatePadding(softInputHeight);
+    }
+  });
+
+  useSoftInputHidden(() => {
+    setKeyboardPadding(0);
+  });
 
   const sendMessage = async (overrideText?: string) => {
     const textToSend = (overrideText ?? inputText).trim();
@@ -363,21 +393,22 @@ export default function ChatScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        {/* Top Bar */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={20} color={colors.text} />
-          </TouchableOpacity>
-          <View style={styles.headerTitleWrap}>
-            <Text style={styles.headerTitle}>AI Assistant</Text>
-            <Text style={styles.headerSub}>Financial Copilot</Text>
-          </View>
-          <TouchableOpacity onPress={getSummary} style={styles.summaryBtn}>
-            <MaterialIcons name="auto-awesome" size={14} color={colors.primary} />
-            <Text style={styles.summaryBtnText}>Summarize</Text>
-          </TouchableOpacity>
+      {/* Top Bar (stays pinned) */}
+      <View style={[styles.header, { zIndex: 10 }]}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <Ionicons name="arrow-back" size={20} color={colors.text} />
+        </TouchableOpacity>
+        <View style={styles.headerTitleWrap}>
+          <Text style={styles.headerTitle}>AI Assistant</Text>
+          <Text style={styles.headerSub}>Financial Copilot</Text>
         </View>
+        <TouchableOpacity onPress={getSummary} style={styles.summaryBtn}>
+          <MaterialIcons name="auto-awesome" size={14} color={colors.primary} />
+          <Text style={styles.summaryBtnText}>Summarize</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={{ flex: 1, paddingBottom: keyboardPadding }}>
 
         {/* Messages */}
         <ScrollView
@@ -455,7 +486,7 @@ export default function ChatScreen({ navigation }: Props) {
             <Ionicons name="send" size={18} color={colors.white} />
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }

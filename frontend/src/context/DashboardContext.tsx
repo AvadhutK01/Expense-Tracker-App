@@ -1,6 +1,21 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import UPIScanner from '../pages/UPIScanner';
 import { Modal } from 'react-native';
+import apiClient from '../axios/axiosInterceptor';
+import { endpoints } from '../axios/endpoint';
+
+// Kick off initial categories fetch immediately at app startup (during splash screen)
+let initialCategoriesPromise: Promise<any> | null = apiClient
+  .get(endpoints.categoryEndpoint)
+  .catch(() => null);
+
+export const peekInitialCategoriesPromise = () => initialCategoriesPromise;
+
+export const consumeInitialCategoriesPromise = () => {
+  const p = initialCategoriesPromise;
+  initialCategoriesPromise = null;
+  return p;
+};
 
 type DashboardContextType = {
   refreshDashboard: () => void;

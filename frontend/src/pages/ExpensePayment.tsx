@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import apiClient from '../axios/axiosInterceptor';
 import { endpoints } from '../axios/endpoint';
 import SendIntentAndroid from 'react-native-send-intent';
+import * as Clipboard from 'expo-clipboard';
 import { useDashboard } from '../context/DashboardContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, formatINR } from '../theme/theme';
@@ -29,6 +30,8 @@ type ExpensePaymentProps = {
   onSuccess?: () => void;
   isLoanPayment?: boolean;
   hideBackButton?: boolean;
+  initialAmount?: string;
+  initialNote?: string;
 };
 
 interface InstalledApp {
@@ -43,12 +46,23 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
   onSuccess,
   isLoanPayment = false,
   hideBackButton = false,
+  initialAmount = '',
+  initialNote = '',
 }) => {
   const [paymentType, setPaymentType] = useState<'online' | 'offline'>(type);
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('');
-  const [amount, setAmount] = useState('');
-  const [transactionNote, setTransactionNote] = useState('');
+  const [amount, setAmount] = useState(initialAmount);
+  const [transactionNote, setTransactionNote] = useState(initialNote);
+
+  useEffect(() => {
+    setPaymentType(type);
+  }, [type]);
+
+  useEffect(() => {
+    if (initialAmount) setAmount(initialAmount);
+    if (initialNote !== undefined) setTransactionNote(initialNote);
+  }, [initialAmount, initialNote]);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -98,6 +112,11 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
   const openSelectedApp = async (pkg: string) => {
     setShowAppModal(false);
     try {
+      await Clipboard.setStringAsync(amount);
+      Toast.show({
+        type: 'info',
+        text1: `₹${amount} copied — paste in app`,
+      });
       await SendIntentAndroid.openApp(pkg, {});
       if (onSuccess) onSuccess();
     } catch {
@@ -150,7 +169,12 @@ const ExpensePayment: React.FC<ExpensePaymentProps> = ({
       refreshDashboard();
 
       if (paymentType === 'online') {
+        await Clipboard.setStringAsync(amount);
         if (process.env.EXPO_PUBLIC_IS_UPI_ENABLED === 'true') {
+          Toast.show({
+            type: 'info',
+            text1: `₹${amount} copied — paste in UPI app`,
+          });
           showUPIScanner(amount, launchPaytmFallback);
           return;
         }
