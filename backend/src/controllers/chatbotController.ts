@@ -67,7 +67,7 @@ const functionDeclarations: FunctionDeclaration[] = [
   },
   {
     name: 'updateNote',
-    description: 'Update the user note in the database. Use this when the user wants to take a note, save a reminder, or update their existing note.',
+    description: 'Update the user note in the database. IMPORTANT: This replaces the full note content, so you MUST call getNote first and include all existing notes you want to keep alongside your updates.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -142,7 +142,7 @@ export const chatWithAi = async (req: Request, res: Response): Promise<void> => 
         You are a helpful and professional financial assistant for an Expense Tracker app. 
         You can answer questions about the user's expenses and income, and manage their notes.
         If the user asks you to add or reduce money, you MUST use the modifyCategoryAmount tool. 
-        If the user asks to save a note or reminder, you MUST use the updateNote tool.
+        If the user asks to save, add to, or update a note or reminder, you MUST first call getNote to read the existing note, then merge/update only the requested parts while preserving all other existing content before calling updateNote (unless the user explicitly asks to replace or clear the entire note).
         Today's date is ${new Date().toISOString().split('T')[0]}.
         If the user asks for a graph, chart, plot, or visual breakdown:
         - NEVER default to plotting all categories unless the user specifically asked for a breakdown by category.
@@ -165,6 +165,7 @@ export const chatWithAi = async (req: Request, res: Response): Promise<void> => 
     // Handle chained or parallel function calls
     const MAX_TOOL_ROUNDS = 5;
     let round = 0;
+    let didReadNoteInRequest = false;
     let generatedChart: {
       chartType: 'bar' | 'line' | 'pie';
       title: string;
@@ -262,19 +263,28 @@ export const chatWithAi = async (req: Request, res: Response): Promise<void> => 
             categoryActivity: Object.values(categoryMap),
           };
         } else if (call.name === 'getNote') {
+          didReadNoteInRequest = true;
           const note = await NoteModel.findOne().lean();
           toolResult = { note: note ? note.content : 'No note exists yet.' };
         } else if (call.name === 'updateNote') {
           const args = call.args as any;
           const { content } = args;
           let note = await NoteModel.findOne();
-          if (!note) {
-            note = await NoteModel.create({ content });
+          if (note && note.content?.trim() && !didReadNoteInRequest) {
+            toolResult = {
+              error: 'Cannot overwrite existing note without reading it first. Merge your changes with existingNote and call updateNote again.',
+              existingNote: note.content,
+            };
+            didReadNoteInRequest = true;
           } else {
-            note.content = content;
-            await note.save();
+            if (!note) {
+              note = await NoteModel.create({ content });
+            } else {
+              note.content = content;
+              await note.save();
+            }
+            toolResult = { success: true, message: 'Note updated successfully.', note: note.content };
           }
-          toolResult = { success: true, message: 'Note updated successfully.', note: note.content };
         } else if (call.name === 'modifyCategoryAmount') {
           const args = call.args as any;
           const { categoryName, amount, action, note } = args;
