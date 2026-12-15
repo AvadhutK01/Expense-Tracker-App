@@ -135,14 +135,33 @@ export const chatWithAi = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
+    const sanitizedHistory = Array.isArray(history)
+      ? history
+          .filter(
+            (m: any) =>
+              (m?.role === 'user' || m?.role === 'model') &&
+              typeof m?.parts?.[0]?.text === 'string' &&
+              m.parts[0].text.trim().length > 0
+          )
+          .map((m: any) => ({
+            role: m.role as 'user' | 'model',
+            parts: [{ text: m.parts[0].text.trim() }],
+          }))
+      : [];
+
+    while (sanitizedHistory.length > 0 && sanitizedHistory[0].role !== 'user') {
+      sanitizedHistory.shift();
+    }
+
     const chat = ai.chats.create({
       model: 'gemini-3.5-flash-lite',
       config: {
         systemInstruction: `
-        You are a helpful and professional financial assistant for an Expense Tracker app. 
-        You can answer questions about the user's expenses and income, and manage their notes.
-        If the user asks you to add or reduce money, you MUST use the modifyCategoryAmount tool. 
-        If the user asks to save, add to, or update a note or reminder, you MUST first call getNote to read the existing note, then merge/update only the requested parts while preserving all other existing content before calling updateNote (unless the user explicitly asks to replace or clear the entire note).
+        You are a friendly, flexible, and helpful personal financial assistant for an Expense Tracker app.
+        You can have natural conversations about financial planning, budgeting, salary changes, savings goals, and spending habits, as well as manage the user's categories, transactions, charts, and notes.
+        - If the user shares future plans (like an upcoming salary increase, goal, or budget idea) without asking to modify a current balance right now, respond naturally with helpful advice or offer to update their budget/notes—do NOT force a tool call with missing numbers.
+        - If the user asks you to add or reduce a specific amount in a category right now, use the modifyCategoryAmount tool.
+        - If the user asks to save, add to, or update a note or reminder, you MUST first call getNote to read the existing note, then merge/update only the requested parts while preserving all other existing content before calling updateNote (unless the user explicitly asks to replace or clear the entire note).
         Today's date is ${new Date().toISOString().split('T')[0]}.
         If the user asks for a graph, chart, plot, or visual breakdown:
         - NEVER default to plotting all categories unless the user specifically asked for a breakdown by category.
@@ -155,9 +174,9 @@ export const chatWithAi = async (req: Request, res: Response): Promise<void> => 
         IMPORTANT: Always format your responses using clean Markdown. Use **bolding** for amounts or key terms, and use lists or bullet points for readability. DO NOT use raw text dumps.
         `,
         tools: [{ functionDeclarations }],
-        temperature: 0.2,
+        temperature: 0.4,
       },
-      history: history || [], // Expected format: [{role: 'user', parts: [{text: '...'}]}, {role: 'model', parts: [{text: '...'}]}]
+      history: sanitizedHistory,
     });
 
     let response = await chat.sendMessage({ message });
@@ -287,35 +306,44 @@ export const chatWithAi = async (req: Request, res: Response): Promise<void> => 
           }
         } else if (call.name === 'modifyCategoryAmount') {
           const args = call.args as any;
-          const { categoryName, amount, action, note } = args;
-          const escapedName = String(categoryName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const categoryName = String(args?.categoryName || '').trim();
+          const amount = Number(args?.amount);
+          const action = args?.action === 'add' || args?.action === 'subtract' ? args.action : null;
+          const note = String(args?.note || '').trim();
+          const escapedName = categoryName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-          // Find closest category by name (case insensitive)
-          const category = await Category.findOne({ name: { $regex: new RegExp(escapedName, 'i') } });
-
-          if (!category) {
-            toolResult = { error: `Category '${categoryName}' not found.` };
+          if (!categoryName || !Number.isFinite(amount) || amount <= 0 || !action) {
+            toolResult = {
+              error: 'A valid categoryName, positive numeric amount, and action (add or subtract) are required.',
+            };
           } else {
-            const previousAmount = category.amount;
-            const newAmount = action === 'add' ? previousAmount + amount : previousAmount - amount;
+            // Find closest category by name (case insensitive)
+            const category = await Category.findOne({ name: { $regex: new RegExp(escapedName, 'i') } });
 
-            if (newAmount < 0) {
-              toolResult = { error: `Insufficient funds in category '${category.name}'. Current amount: ${previousAmount}.` };
+            if (!category) {
+              toolResult = { error: `Category '${categoryName}' not found.` };
             } else {
-              category.amount = newAmount;
-              await category.save();
+              const previousAmount = category.amount;
+              const newAmount = action === 'add' ? previousAmount + amount : previousAmount - amount;
 
-              await TransactionLog.create({
-                categoryId: category._id,
-                categoryName: category.name,
-                changeType: action,
-                changeAmount: amount,
-                previousAmount,
-                newAmount,
-                transaction_note: note,
-              });
+              if (newAmount < 0) {
+                toolResult = { error: `Insufficient funds in category '${category.name}'. Current amount: ${previousAmount}.` };
+              } else {
+                category.amount = newAmount;
+                await category.save();
 
-              toolResult = { success: true, message: `Successfully ${action}ed ${amount} to/from ${category.name}. New balance: ${newAmount}.` };
+                await TransactionLog.create({
+                  categoryId: category._id,
+                  categoryName: category.name,
+                  changeType: action,
+                  changeAmount: amount,
+                  previousAmount,
+                  newAmount,
+                  transaction_note: note,
+                });
+
+                toolResult = { success: true, message: `Successfully ${action}ed ${amount} to/from ${category.name}. New balance: ${newAmount}.` };
+              }
             }
           }
         } else if (call.name === 'generateChart') {
