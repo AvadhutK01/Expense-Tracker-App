@@ -15,6 +15,17 @@ app.use(cors({
 
 app.use(express.json());
 
+// Ensure MongoDB connection is established before handling any request (especially on Vercel cold starts)
+app.use(async (_req, res, next) => {
+  try {
+    await connectToDatabase();
+    next();
+  } catch (err) {
+    console.error('Database connection middleware error:', err);
+    res.status(500).json({ message: 'Database connection failed' });
+  }
+});
+
 app.get('/', (req: Request, res: Response) => {
   res.send('Hello from Express + TypeScript 🎉');
 });

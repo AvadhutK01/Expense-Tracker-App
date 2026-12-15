@@ -26,9 +26,7 @@ const connectDB = async (): Promise<typeof mongoose> => {
 
   if (!cached.promise) {
     cached.promise = mongoose
-      .connect(MONGO_URI, {
-        bufferCommands: false,
-      })
+      .connect(MONGO_URI)
       .then((m) => {
         console.log('MongoDB connected successfully');
         return m;
